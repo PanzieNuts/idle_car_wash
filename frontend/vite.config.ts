@@ -1,0 +1,43 @@
+import { fileURLToPath, URL } from 'node:url'
+import { defineConfig } from 'vite'
+import vue from '@vitejs/plugin-vue'
+import vueJsx from '@vitejs/plugin-vue-jsx'
+import tailwindcss from '@tailwindcss/vite'
+
+export default defineConfig({
+  plugins: [
+    vue({
+      template: {
+        compilerOptions: {
+          isCustomElement: (tag: string) => tag === 'model-viewer',
+        },
+      },
+    }),
+    vueJsx(),
+    tailwindcss(),
+  ],
+  resolve: {
+    alias: {
+      '@': fileURLToPath(new URL('./src', import.meta.url)),
+    },
+  },
+  build: {
+    chunkSizeWarningLimit: 800,
+    rollupOptions: {
+      output: {
+        manualChunks(id) {
+          if (id.includes('node_modules')) {
+            if (id.includes('/vue/dist/')) return 'vue-core'
+            if (id.includes('vue-router')) return 'vue-router'
+            if (id.includes('pinia')) return 'pinia'
+
+            if (id.includes('primevue')) return 'primevue'
+            if (id.includes('chart.js')) return 'charts'
+
+            return 'vendor'
+          }
+        },
+      },
+    },
+  },
+})
