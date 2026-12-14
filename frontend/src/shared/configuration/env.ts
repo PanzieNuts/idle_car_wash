@@ -8,4 +8,5 @@ export const env = {
     timeout: import.meta.env.DEV ? Number(import.meta.env.VITE_API_TIMEOUT) : undefined,
     url: import.meta.env.VITE_API,
   },
+  googleClientId: import.meta.env.VITE_GOOGLE_CLIENT_ID ?? '',
 }
