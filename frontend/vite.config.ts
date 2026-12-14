@@ -27,14 +27,19 @@ export default defineConfig({
       output: {
         manualChunks(id) {
           if (id.includes('node_modules')) {
+            if (
+              id.includes('/@google/model-viewer/') ||
+              id.includes('/three/') ||
+              id.includes('/lit')
+            ) {
+              return 'model-viewer'
+            }
             if (id.includes('/vue/dist/')) return 'vue-core'
             if (id.includes('vue-router')) return 'vue-router'
             if (id.includes('pinia')) return 'pinia'
 
             if (id.includes('primevue')) return 'primevue'
             if (id.includes('chart.js')) return 'charts'
-
-            return 'vendor'
           }
         },
       },

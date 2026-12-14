@@ -1,16 +1,17 @@
 import type { RouteRecordRaw } from 'vue-router'
 
 const SampleMOdule = () => import('@/modules/sample-module/SampleModuleView.vue')
+const CarWash = () => import('@/modules/car-wash/CarWashView.vue')
 const Login = () => import('@/modules/auth/LoginView.vue')
 
 export const routes: RouteRecordRaw[] = [
   {
     path: '/',
-    component: SampleMOdule,
+    component: CarWash,
     meta: {
       requiredAuth: false,
       layout: 'home',
-      title: 'Supply Hub',
+      title: 'Idle Car Wash Empire',
     },
   },
   {
