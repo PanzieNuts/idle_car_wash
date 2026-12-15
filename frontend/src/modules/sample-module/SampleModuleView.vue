@@ -1,4 +1,4 @@
-﻿<template>
+<template>
   <main class="floor">
     <model-viewer
       :src="floorUrl"
@@ -16,33 +16,21 @@
       @error="status = 'error'"
     ></model-viewer>
     <p v-if="status !== 'ready'" class="scene-status" role="status">
-      {{ status === 'error' ? 'The 3D scene could not load. Reload to try again.' : 'Loading the 3D floor…' }}
+      {{
+        status === 'error'
+          ? 'The 3D scene could not load. Reload to try again.'
+          : 'Loading the 3D floor…'
+      }}
     </p>
   </main>
 </template>
 
 <script setup lang="ts">
-import { onMounted, ref } from 'vue'
+import { ref } from 'vue'
+import '@/shared/configuration/model-viewer'
 import floorUrl from '@/assets/Car Wash Test Floor.glb?url'
 
 const status = ref<'loading' | 'ready' | 'error'>('loading')
-
-onMounted(() => {
-  if (customElements.get('model-viewer')) return
-
-  const existing = document.querySelector<HTMLScriptElement>('script[data-floor-viewer]')
-  const script = existing ?? document.createElement('script')
-  script.addEventListener('error', () => {
-    status.value = 'error'
-    script.remove()
-  }, { once: true })
-  if (!existing) {
-    script.type = 'module'
-    script.src = 'https://ajax.googleapis.com/ajax/libs/model-viewer/4.0.0/model-viewer.min.js'
-    script.dataset.floorViewer = ''
-    document.head.appendChild(script)
-  }
-})
 </script>
 
 <style scoped>
@@ -69,7 +57,9 @@ onMounted(() => {
   border-radius: 8px;
   background: #122235;
   color: white;
-  font: 14px system-ui, sans-serif;
+  font:
+    14px system-ui,
+    sans-serif;
   text-align: center;
   pointer-events: none;
 }

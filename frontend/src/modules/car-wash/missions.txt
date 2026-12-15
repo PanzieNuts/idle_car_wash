@@ -1,0 +1,131 @@
+IDLE CAR WASH EMPIRE — REVISED 100-DAY MISSIONS
+
+All objectives mandatory; daily counts reset; purchased levels persist.
+
+SPEED RULES
+Each purchased track starts at Level 0 and has 50 purchasable levels. Global cap: Day 1=5, 10=10, 20=15, 30=20, 40=25, 50=30, 60=35, 70=40, 80=45, 90=50. Caps persist until increased. New bays and racks inherit the current cap but start at Level 0. All unlocked services are available in each constructed bay once the required shared rack is purchased. Washing and soaping share shampoo. The 13 services are washing, soaping, waxing, oil change, detailing, tire shine, glass cleaning, interior cleaning, brake fluid, wheel cleaning, coolant, drying and degreasing. No separate bay equipment tiers. Payment is one shared office track; restocking is one independent track per rack. Manual and automatic modes share purchased levels. Automation unlocks separately on Days 28 and 66. Duration = base duration * 0.2^(level/50); suggested base seconds: services respectively 20,15,25,40,45,20,15,40,35,25,30,15,25; payment 5; restock 10 per batch. Rack capacity levels remain 10/25/50/100/250/500 units. Restocking speed does not change capacity. Independent rack restocking timers can run concurrently; payment and restocking must not block unrelated bays. All upgrades use coins, not ads. Previously purchased levels count. No reset on automation or day transition.
+Five repeatable coin-funded events: Customer Rush Day 5, Rainy Day Rush Day 39, Car Club Meet Day 60, VIP Customer Day 76, Luxury Car Convention Day 84. Rare sports, VIP luxury and exotic cars appear only in their respective events; ordinary premium package customers are not rare vehicles. Events may be repeated within a day, with sufficient eligible demand and no real-money requirement. Event missions count across repeat activations. Employee level requirements apply only to hired staff eligible for that level; new hires inherit access to current training caps. Day unlocks apply before that day's missions; construction previews do not permit early construction. All missions can be completed in any order within the day; no fixed real-time deadline.
+
+Day 1: Wash 5 cars; collect 5 payments.
+Day 2: Wash 10 cars; earn 1,000 coins; reach shampoo restocking speed Level 2.
+Day 3: Wash 15 cars; purchase 10 shampoo stocks; reach Bay 1 soaping speed Level 2.
+Day 4: Wash 20 cars; reach Bay 1 washing speed Level 2.
+Day 5: Wash 25 cars; complete 10 soaping services; earn 3,000 coins.
+Day 6: Wash 30 cars; serve 5 sedans and 5 hatchbacks; expand waiting area to 5 spaces.
+Day 7: Wash 35 cars; purchase a wax supply rack; complete 10 waxing services; reach Bay 1 waxing speed Level 1.
+Day 8: Wash 40 cars; reach Bay 1 washing speed Level 4; earn 5,000 coins.
+Day 9: Wash 45 cars; complete 20 waxing services; maintain 20 shampoo stocks at closing; reach payment speed Level 5.
+Day 10: Wash 50 cars; earn 8,000 coins; accumulate a balance of 5,000 coins; reach Bay 1 washing and soaping speed Level 10; reach shampoo restocking speed Level 5.
+Day 11: Wash 60 cars; hire the first employee; complete 20 employee-assisted services.
+Day 12: Wash 70 cars; earn 10,000 coins; train the first employee.
+Day 13: Wash 80 cars; complete 30 waxing services; purchase 50 supply stocks; reach wax restocking speed Level 5.
+Day 14: Wash 90 cars; serve 15 SUVs; upgrade the shampoo rack.
+Day 15: Wash 100 cars; accumulate 25,000 coins; reach Bay 1 waxing speed Level 10.
+Day 16: Construct Bay 2; wash 110 cars; serve 30 cars in Bay 2.
+Day 17: Wash 120 cars; hire a second employee; earn 20,000 coins.
+Day 18: Wash 130 cars; complete 50 employee-assisted services; reach Bay 2 washing speed Level 5.
+Day 19: Wash 140 cars; complete 40 waxing services; restock every available supply rack; expand waiting area to 8 spaces.
+Day 20: Wash 150 cars; earn 30,000 coins; serve at least 60 cars per bay; maintain 90% customer satisfaction; reach payment speed Level 15 and both bays washing speed Level 15.
+Day 21: Wash 170 cars; purchase an engine oil rack; complete 20 oil changes.
+Day 22: Wash 190 cars; complete 30 oil changes; earn 40,000 coins; reach Bay 1 oil change speed Level 5.
+Day 23: Wash 210 cars; serve 30 SUVs; upgrade the engine oil rack.
+Day 24: Wash 230 cars; complete 60 waxing services; maintain 90% customer satisfaction.
+Day 25: Wash 250 cars; reach Bay 2 washing and soaping speed Level 15; accumulate 60,000 coins.
+Day 26: Wash 270 cars; purchase a detailing rack; complete 30 detailing services; reach detailing rack restocking speed Level 5.
+Day 27: Wash 290 cars; complete 50 detailing services; earn 60,000 coins.
+Day 28: Wash 310 cars; hire a cashier; collect 200 automated payments; reach payment speed Level 15.
+Day 29: Wash 330 cars; upgrade all hired employees to Level 3; complete 80 advanced services.
+Day 30: Wash 350 cars; earn 100,000 coins; accumulate 100,000 coins; maintain 92% customer satisfaction; reach payment speed Level 20 and all owned rack restocking speeds Level 10; upgrade office to Level 2.
+Day 31: Construct Bay 3; wash 380 cars; serve 80 cars in Bay 3.
+Day 32: Wash 410 cars; hire a third washing employee; earn 120,000 coins.
+Day 33: Wash 440 cars; reach Bay 3 washing speed Level 10; complete 100 employee-assisted services.
+Day 34: Wash 470 cars; serve 50 pickup trucks; complete 100 waxing services; expand waiting area to 12 spaces.
+Day 35: Wash 500 cars; purchase a tire shine rack; complete 80 tire shine services.
+Day 36: Wash 530 cars; complete 100 oil changes; earn 150,000 coins; reach Bay 1 tire shine speed Level 10.
+Day 37: Wash 560 cars; upgrade three supply racks to Level 3; maintain 92% satisfaction.
+Day 38: Wash 590 cars; complete 120 detailing services; accumulate 180,000 coins.
+Day 39: Wash 620 cars; activate a Customer Rush event using coins; complete 150 services during the event.
+Day 40: Wash 650 cars; earn 200,000 coins; serve at least 180 cars per bay; maintain 93% satisfaction; reach payment speed Level 25 and all owned rack restocking speeds Level 15.
+Day 41: Wash 700 cars; purchase a glass cleaner rack; complete 100 glass cleaning services.
+Day 42: Wash 750 cars; earn 250,000 coins; complete 150 waxing services; upgrade office to Level 3.
+Day 43: Wash 800 cars; reach Bay 1 washing speed Level 25; serve 100 customers requesting waxing.
+Day 44: Wash 850 cars; reach Bay 2 oil change speed Level 20; complete 150 oil changes.
+Day 45: Wash 900 cars; reach Bay 3 washing speed Level 25; maintain 94% satisfaction.
+Day 46: Wash 950 cars; purchase an interior cleaner rack; complete 120 interior cleaning services.
+Day 47: Wash 1,000 cars; complete 200 detailing services; achieve 250,000 coins in daily net profit; reach Bay 1 interior cleaning speed Level 10.
+Day 48: Wash 1,050 cars; upgrade all washing employees to Level 4; complete 500 automated services.
+Day 49: Wash 1,100 cars; maintain stock in every rack for 300 consecutive services; accumulate 500,000 coins; expand waiting area to 16 spaces.
+Day 50: Wash 1,200 cars; earn 500,000 coins; complete 300 premium services; maintain 95% satisfaction; reach payment speed Level 30 and all owned rack restocking speeds Level 20.
+Day 51: Construct Bay 4; wash 1,300 cars; serve 200 cars in Bay 4.
+Day 52: Wash 1,400 cars; hire a fourth washing employee; earn 600,000 coins.
+Day 53: Wash 1,500 cars; reach Bay 4 washing speed Level 10; complete 700 automated services.
+Day 54: Wash 1,600 cars; purchase a brake fluid rack; complete 150 brake fluid services.
+Day 55: Wash 1,700 cars; complete 250 oil changes; accumulate 1 million coins; reach Bay 4 brake fluid speed Level 5.
+Day 56: Wash 1,800 cars; purchase a wheel cleaner rack; complete 200 wheel cleaning services.
+Day 57: Wash 1,900 cars; upgrade all supply racks to at least Level 3; maintain 95% satisfaction.
+Day 58: Wash 2,000 cars; purchase a coolant rack; complete 250 coolant services.
+Day 59: Wash 2,100 cars; complete 500 premium services; earn 1 million coins.
+Day 60: Wash 2,200 cars; serve at least 450 cars per bay; achieve 600,000 coins in net profit; maintain 96% satisfaction; reach payment speed Level 35 and all owned rack restocking speeds Level 25; upgrade office to Level 4; expand waiting area to 20 spaces.
+Day 61: Wash 2,350 cars; purchase a microfiber towel rack; complete 300 drying services.
+Day 62: Wash 2,500 cars; complete 400 interior cleaning services; earn 1.3 million coins; reach drying speed Level 10 in any bay.
+Day 63: Wash 2,650 cars; purchase a degreaser rack; complete 300 degreasing services.
+Day 64: Wash 2,800 cars; complete 500 oil changes; maintain 96% satisfaction; reach degreasing speed Level 10 in any bay.
+Day 65: Wash 2,950 cars; upgrade six supply racks to Level 4; accumulate 2 million coins.
+Day 66: Wash 3,100 cars; hire an inventory assistant; complete 1,500 automated services; complete 20 automatic restocking cycles.
+Day 67: Wash 3,250 cars; upgrade inventory assistant to Level 3; maintain stock for 500 consecutive services; reach all rack restocking speeds Level 30.
+Day 68: Wash 3,400 cars; complete 700 detailing services; achieve 1 million coins in net profit.
+Day 69: Wash 3,550 cars; upgrade all washing employees to Level 5; serve 300 premium package customers.
+Day 70: Wash 3,700 cars; earn 2.5 million coins; serve at least 800 cars per bay; maintain 97% satisfaction; reach payment speed Level 40 and all bay washing speeds Level 40; expand waiting area to 25 spaces.
+Day 71: Wash 4,000 cars; serve 100 sports cars during Car Club Meet events; complete 800 premium services.
+Day 72: Wash 4,300 cars; serve 150 sports cars during Car Club Meet events; earn 3 million coins.
+Day 73: Wash 4,600 cars; complete 700 premium waxing services; maintain 97% satisfaction.
+Day 74: Wash 4,900 cars; complete 800 detailing services; accumulate 4 million coins.
+Day 75: Wash 5,200 cars; complete 900 interior cleaning services; reach washing and soaping speed Level 40 in all four bays; reach all bay service speeds at least Level 25.
+Day 76: Wash 5,500 cars; activate two different events using coins; serve 400 event customers including 10 rare VIP luxury cars.
+Day 77: Wash 5,800 cars; serve 500 premium customers; achieve 2 million coins in net profit.
+Day 78: Wash 6,100 cars; upgrade all employees to Level 6; complete 4,000 automated services.
+Day 79: Wash 6,400 cars; complete 1,500 premium services; maintain stock for 1,000 consecutive services; reach all rack restocking speeds Level 40.
+Day 80: Wash 6,700 cars; earn 6 million coins; serve 300 sports cars during Car Club Meet events; maintain 98% satisfaction; reach payment speed Level 45; upgrade office to Level 5; expand waiting area to 30 spaces.
+Day 81: Wash 7,100 cars; upgrade all supply racks to Level 5; accumulate 8 million coins.
+Day 82: Wash 7,500 cars; complete 1,500 oil changes; achieve 3 million coins in net profit.
+Day 83: Wash 7,900 cars; complete 2,000 premium services; maintain 98% satisfaction; reach all bay service speeds at least Level 35.
+Day 84: Wash 8,300 cars; activate three different events using coins; serve 1,000 event customers including 20 rare exotic cars during Luxury Car Convention.
+Day 85: Wash 8,700 cars; upgrade all washing employees to Level 7; complete 6,000 automated services.
+Day 86: Wash 9,100 cars; complete 2,000 detailing services; earn 10 million coins.
+Day 87: Wash 9,500 cars; serve 1,000 premium customers; maintain stock for 2,000 consecutive services.
+Day 88: Wash 10,000 cars; serve 500 sports cars during Car Club Meet events; accumulate 15 million coins.
+Day 89: Wash 10,500 cars; serve at least 2,300 cars per bay; achieve 6 million coins in net profit; expand waiting area to 40 spaces.
+Day 90: Wash 11,000 cars; reach washing and soaping speed Level 50 in all four bays; earn 15 million coins; maintain 99% satisfaction; reach payment speed Level 50 and all rack restocking speeds Level 45.
+Day 91: Wash 12,000 cars; complete 3,000 premium services; earn 18 million coins; reach all rack restocking speeds Level 50.
+Day 92: Wash 13,000 cars; complete 2,500 interior cleaning services; maintain stock for 3,000 consecutive services; reach interior cleaning speed Level 50 in all bays.
+Day 93: Wash 14,000 cars; complete 3,000 waxing services; achieve 10 million coins in net profit; reach waxing speed Level 50 in all bays.
+Day 94: Wash 15,000 cars; serve 1,500 premium customers and 800 sports cars during Car Club Meet events; maintain 99% satisfaction.
+Day 95: Wash 16,000 cars; upgrade all 12 supply racks to Level 6; accumulate 30 million coins; reach all bay service speeds at least Level 45.
+Day 96: Wash 17,000 cars; activate all five different events using coins; serve 2,000 event customers.
+Day 97: Wash 18,000 cars; complete 5,000 premium services; earn 30 million coins; upgrade office to Level 6.
+Day 98: Wash 19,000 cars; serve at least 4,000 cars per bay; complete 15,000 automated services; expand waiting area to 50 spaces.
+Day 99: Wash 20,000 cars; reach Level 50 for all 13 services in all four bays, payment speed and all 12 restocking speeds; maximize employee upgrades; accumulate 50 million coins; maintain 99% satisfaction.
+Day 100: Wash 25,000 cars; complete 8,000 premium services; earn 50 million coins; achieve 25 million coins in net profit; maintain 99% satisfaction; fully restock all supply racks.
+
+ADDITIONAL DIFFICULTY MECHANICS
+Equipment durability (Day 21): equipment wears with use; repair with virtual coins. Low durability slows service; zero durability disables equipment temporarily.
+Employee energy (Day 31): 81–100% energy = 100% productivity; 61–80% = 90%; 41–60% = 75%; 21–40% = 50%; 1–20% = 25%; zero = resting. Free recovery must always be available.
+Operational expenses: Day 1 supplies; Day 11 salaries; Day 21 maintenance; Day 31 water; Day 41 electricity; Day 51 wastewater; Day 61 servicing; Day 71 premium salaries; Day 81 facility maintenance; Day 91 full expenses.
+Customer patience: regular customers are patient; business customers expect speed; VIP customers have limited patience; luxury customers expect complete packages. Excessive waiting reduces satisfaction; successful service restores it.
+Random challenges (Day 30 onward): water shortage, equipment breakdown, supplier delay, employee fatigue, heavy rainfall, muddy road season, holiday rush, price inflation, electricity interruption, luxury car convention. Challenges must be temporary and recoverable without ads or real-money purchases.
+
+DIFFICULTY AND COMPLETION TIME
+Cars per day milestones: Day 10: 50; Day 20: 150; Day 30: 350; Day 40: 650; Day 50: 1,200; Day 60: 2,200; Day 70: 3,700; Day 80: 6,700; Day 90: 11,000; Day 100: 25,000.
+Hourly capacity = active bays x 3600 / service seconds x operational efficiency (decimal).
+Estimated hours = required cars / hourly capacity. Example: four bays, five seconds per car, 80% efficiency = 2,304 cars/hour; Day 100 takes approximately 10.9 hours, excluding other objectives.
+
+DAY 100 COMPLETION
+Season 1 completed — Legendary Tycoon. Display 100/100 days, 4/4 bays, 12/12 racks, maximum speed levels and Legendary rank. Allow free play while waiting for Day 101–200 expansion.
+
+BALANCING AND IMPLEMENTATION NOTES
+These targets are proposed and not production-balanced. Ensure previously purchased upgrades count toward mandatory milestones; specialized customer demand is sufficient; players cannot permanently run out of coins; upgrade levels support all 100 days; automation makes high targets achievable; cash rewards are separately funded and independent of ad interactions; every day is achievable without ads.
+Days 1–20: primarily manual. Days 21–50: partially automated. Days 51–70: heavily automated. Days 71–100: business management and optimization rather than manual clicking.
+Store missions in configurable backend records; validate progress server-side. Daily counters reset on day transition, while lifetime statistics and cash missions persist.
+
+Validation: speed milestones checked against global caps and asset availability; original volume and financial targets retained and require economy/throughput playtesting. Ensure repeatable customers and affordable supplies/upgrades, with free recovery if coins run out. Payment base 5s reaches 1s; four bays washing plus soaping at max require at least 7s per basic car before overhead, so 25,000 cars takes at least 12.2 hours at perfect utilization.
+
