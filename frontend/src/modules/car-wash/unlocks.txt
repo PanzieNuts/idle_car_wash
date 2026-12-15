@@ -1,0 +1,106 @@
+IDLE CAR WASH EMPIRE — REVISED 100-DAY UNLOCKS
+
+SPEED RULES
+Each purchased track starts at Level 0 and has 50 purchasable levels. Global cap: Day 1=5, 10=10, 20=15, 30=20, 40=25, 50=30, 60=35, 70=40, 80=45, 90=50. Caps persist until increased. New bays and racks inherit the current cap but start at Level 0. All unlocked services are available in each constructed bay once the required shared rack is purchased. Washing and soaping share shampoo. The 13 services are washing, soaping, waxing, oil change, detailing, tire shine, glass cleaning, interior cleaning, brake fluid, wheel cleaning, coolant, drying and degreasing. No separate bay equipment tiers. Payment is one shared office track; restocking is one independent track per rack. Manual and automatic modes share purchased levels. Automation unlocks separately on Days 28 and 66. Duration = base duration * 0.2^(level/50); suggested base seconds: services respectively 20,15,25,40,45,20,15,40,35,25,30,15,25; payment 5; restock 10 per batch. Rack capacity levels remain 10/25/50/100/250/500 units. Restocking speed does not change capacity. Independent rack restocking timers can run concurrently; payment and restocking must not block unrelated bays. All upgrades use coins, not ads. Previously purchased levels count. No reset on automation or day transition.
+Five repeatable coin-funded events: Customer Rush Day 5, Rainy Day Rush Day 39, Car Club Meet Day 60, VIP Customer Day 76, Luxury Car Convention Day 84. Rare sports, VIP luxury and exotic cars appear only in their respective events; ordinary premium package customers are not rare vehicles. Events may be repeated within a day, with sufficient eligible demand and no real-money requirement. Event missions count across repeat activations. Employee level requirements apply only to hired staff eligible for that level; new hires inherit access to current training caps. Day unlocks apply before that day's missions; construction previews do not permit early construction. All missions can be completed in any order within the day; no fixed real-time deadline.
+
+Day 1: Bay 1, washing and soaping services, shampoo rack, manual payment and manual restocking, 3-car waiting area. Global speed cap increases to Level 5 for every available bay service, payment and owned rack restocking.
+Day 2: Shampoo rack capacity upgrade. Rack capacity Level 2 access for all owned and future racks.
+Day 3: Soaping speed upgrade tutorial.
+Day 4: Bay speed upgrade tutorial.
+Day 5: Customer Rush event.
+Day 6: Waiting area expansion to 5 cars.
+Day 7: Waxing service and wax supply rack.
+Day 8: Washing speed upgrade tutorial.
+Day 9: Payment speed upgrade tutorial.
+Day 10: Employee recruitment access; washing employee training Levels 1–2. Global speed cap increases to Level 10 for every available bay service, payment and owned rack restocking.
+Day 11: First washing employee. Employee-assisted service automation.
+Day 12: Employee speed upgrade.
+Day 13: Waxing speed upgrade tutorial.
+Day 14: Shampoo rack capacity Level 3 access (other racks on Day 37).
+Day 15: Bay 2 construction preview.
+Day 16: Second washing bay.
+Day 17: Second washing employee.
+Day 18: Bay 2 speed upgrade tutorial.
+Day 19: Waiting area expansion to 8 cars.
+Day 20: Engine oil service and engine oil rack. Global speed cap increases to Level 15 for every available bay service, payment and owned rack restocking.
+Day 21: Equipment durability and maintenance system.
+Day 22: Engine oil speed upgrade tutorial.
+Day 23: Engine oil rack capacity upgrade.
+Day 24: Customer satisfaction system. Customer patience upgrades begin.
+Day 25: Bay 2 service optimization.
+Day 26: Detailing service and detailing supply rack.
+Day 27: Detailing speed upgrade tutorial.
+Day 28: Office cashier and automatic payment collection.
+Day 29: Employee Level 3 (including cashier).
+Day 30: Bay 3 construction preview and office Level 2. Global speed cap increases to Level 20 for every available bay service, payment and owned rack restocking.
+Day 31: Third washing bay and employee energy system.
+Day 32: Third washing employee.
+Day 33: Bay 3 speed upgrade tutorial.
+Day 34: Waiting area expansion to 12 cars.
+Day 35: Tire shine service and tire shine rack.
+Day 36: Tire shine speed upgrade tutorial.
+Day 37: Rack capacity Level 3 access for all owned and future racks.
+Day 38: Employee stamina upgrade.
+Day 39: Customer Rush event Level 2. Rainy Day Rush event (event 2).
+Day 40: Glass cleaning service and glass cleaner rack. Global speed cap increases to Level 25 for every available bay service, payment and owned rack restocking.
+Day 41: Glass cleaning speed upgrade tutorial.
+Day 42: Office Level 3.
+Day 43: Premium customer access.
+Day 44: Bay 2 service optimization.
+Day 45: Bay 3 service optimization.
+Day 46: Interior cleaning service and interior cleaner rack.
+Day 47: Interior cleaning speed upgrade tutorial.
+Day 48: Employee Level 4.
+Day 49: Bulk supply purchasing and 16-car waiting area.
+Day 50: Bay 4 construction preview and premium service packages. Premium customers may request premium packages. Global speed cap increases to Level 30 for every available bay service, payment and owned rack restocking.
+Day 51: Fourth washing bay.
+Day 52: Fourth washing employee.
+Day 53: Bay 4 speed upgrade tutorial.
+Day 54: Brake fluid service and brake fluid rack.
+Day 55: Brake fluid speed upgrade tutorial.
+Day 56: Wheel cleaning service and wheel cleaner rack.
+Day 57: Wheel cleaning speed upgrade tutorial.
+Day 58: Coolant service and coolant rack.
+Day 59: Coolant speed upgrade tutorial.
+Day 60: Office Level 4 and 20-car waiting area. Car Club Meet event (event 3; rare sports cars). Global speed cap increases to Level 35 for every available bay service, payment and owned rack restocking.
+Day 61: Advanced drying service and microfiber towel rack.
+Day 62: Drying speed upgrade tutorial.
+Day 63: Degreasing service and degreaser rack.
+Day 64: Degreasing speed upgrade tutorial.
+Day 65: Supply rack Level 4.
+Day 66: Inventory assistant and automatic restocking.
+Day 67: Inventory assistant Level 3.
+Day 68: Detailing optimization milestone.
+Day 69: Employee Level 5.
+Day 70: Luxury package eligibility and 25-car waiting area; rare luxury cars arrive only during eligible events. Global speed cap increases to Level 40 for every available bay service, payment and owned rack restocking.
+Day 71: Luxury vehicle service packages for event customers.
+Day 72: Premium service pricing upgrade.
+Day 73: Premium waxing package.
+Day 74: Premium detailing package.
+Day 75: All-bay speed optimization milestone.
+Day 76: VIP Customer event. (event 4; rare VIP luxury cars).
+Day 77: Premium customer priority queue.
+Day 78: Employee Level 6.
+Day 79: Advanced automatic restocking.
+Day 80: Office Level 5 and 30-car waiting area. Global speed cap increases to Level 45 for every available bay service, payment and owned rack restocking.
+Day 81: Supply rack Level 5.
+Day 82: Advanced equipment durability upgrades.
+Day 83: Premium service optimization milestone.
+Day 84: Customer event Level 3. Luxury Car Convention (event 5; rare exotic cars).
+Day 85: Employee Level 7.
+Day 86: Oil change optimization milestone.
+Day 87: Detailing optimization milestone.
+Day 88: Advanced customer patience upgrade.
+Day 89: Waiting area expansion to 40 cars.
+Day 90: Maximum speed Level 50 access for all tracks. Global speed cap increases to Level 50 for every available bay service, payment and owned rack restocking.
+Day 91: Washing speed mastery milestone.
+Day 92: Interior cleaning speed mastery milestone.
+Day 93: Waxing speed mastery milestone.
+Day 94: Maximum customer patience upgrade.
+Day 95: Supply rack Level 6.
+Day 96: Maximum customer event upgrades.
+Day 97: Office Level 6.
+Day 98: Waiting area expansion to 50 cars.
+Day 99: Final speed and employee mastery milestone.
+Day 100: Legendary business rank and free play mode.
