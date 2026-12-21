@@ -21,6 +21,11 @@ export default defineConfig({
       '@': fileURLToPath(new URL('./src', import.meta.url)),
     },
   },
+  preview: {
+    proxy: {
+      '^/api/(login|register|logout|user|auth/google)($|[?])': 'http://127.0.0.1:8000',
+    },
+  },
   build: {
     chunkSizeWarningLimit: 800,
     rollupOptions: {

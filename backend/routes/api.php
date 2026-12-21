@@ -6,17 +6,27 @@ use App\Http\Controllers\Auth\RegisterController;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Route;
 
-Route::post('/register', [RegisterController::class, 'register']);
-Route::post('/login', [LoginController::class, 'login']);
-Route::post('/auth/google', [GoogleLoginController::class, 'login']);
+Route::middleware('throttle:20,1')->group(function () {
+    Route::post('/register', [RegisterController::class, 'register']);
+    Route::post('/login', [LoginController::class, 'login']);
+    Route::post('/auth/google', [GoogleLoginController::class, 'login']);
+});
 
+Route::middleware('auth:sanctum')->group(function () {
+    Route::get('/user', function (Request $request) {
+        return $request->user();
+    });
 
-Route::get('/user', function (Request $request) {
-    return $request->user();
-})->middleware('auth:sanctum');
+    Route::post('/logout', function (Request $request) {
+        $request->user()->currentAccessToken()->delete();
 
-Route::post('/tokens/create', function (Request $request) {
-    $token = $request->user()->createToken($request->token_name);
+        return response()->noContent();
+    });
 
-    return ['token' => $token->plainTextToken];
+    Route::post('/tokens/create', function (Request $request) {
+        $data = $request->validate(['token_name' => 'required|string|max:255']);
+        $token = $request->user()->createToken($data['token_name']);
+
+        return ['token' => $token->plainTextToken];
+    });
 });

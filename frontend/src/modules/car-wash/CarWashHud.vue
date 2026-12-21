@@ -1,36 +1,49 @@
 <template>
   <img class="brand" :src="logoUrl" alt="Idle Car Wash Empire" />
 
-  <div class="status-bar" aria-label="Day preview controls">
+  <div class="status-bar" aria-label="Game day and time">
+    <button
+      class="day-step"
+      type="button"
+      aria-label="Previous day"
+      title="Previous day preview"
+      :disabled="day <= 1"
+      @click="$emit('skip-day', -1)"
+    >
+      <i class="pi pi-step-backward-alt" aria-hidden="true"></i>
+    </button>
     <button class="day-chip" type="button" @click="open('plan')">
-      <i class="pi pi-sun" aria-hidden="true"></i> Day {{ day }}
+      <i class="pi" :class="isNight ? 'pi-moon' : 'pi-sun'" aria-hidden="true"></i>
+      <span>Day {{ day }}</span>
+      <span v-if="previewMode" class="preview-badge">Test</span>
+      <time class="day-clock" :datetime="gameTime">{{ gameTime }}</time>
+    </button>
+    <button
+      class="day-step"
+      type="button"
+      aria-label="Next day"
+      title="Next day preview"
+      :disabled="day >= progression.length"
+      @click="$emit('skip-day', 1)"
+    >
+      <i class="pi pi-step-forward-alt" aria-hidden="true"></i>
     </button>
     <span class="bay-count"
       ><i class="pi pi-th-large" aria-hidden="true"></i> {{ bayCount }}
       {{ bayCount === 1 ? 'bay' : 'bays' }}</span
     >
-    <div class="transport">
-      <button type="button" aria-label="Previous day" :disabled="day === 1" @click="step(-1)">
-        <i class="pi pi-step-backward-alt" aria-hidden="true"></i>
-      </button>
-      <button
-        type="button"
-        :aria-label="playing ? 'Pause day preview' : 'Play day preview'"
-        class="play"
-        @click="playing = !playing"
-      >
-        <i :class="playing ? 'pi pi-pause' : 'pi pi-play'" aria-hidden="true"></i>
-      </button>
-      <button
-        type="button"
-        aria-label="Next day"
-        :disabled="day === progression.length"
-        @click="step(1)"
-      >
-        <i class="pi pi-step-forward-alt" aria-hidden="true"></i>
-      </button>
-    </div>
   </div>
+
+  <dl class="currency-balances" aria-label="Game balances">
+    <div class="currency-balance">
+      <dt><span class="coin-icon" aria-hidden="true">$</span> Coins</dt> 12
+      <dd>{{ balanceFormat.format(coins) }}</dd>
+    </div>
+    <div class="currency-balance">
+      <dt><span class="bolt-icon" aria-hidden="true"></span>Bolts</dt>
+      <dd>{{ balanceFormat.format(mechanicalBolts) }}</dd>
+    </div>
+  </dl>
 
   <nav class="management" aria-label="Management">
     <button
@@ -53,7 +66,7 @@
     <button type="button" aria-label="Overview" title="Overview" @click="open('overview')">
       <i class="pi pi-chart-bar" aria-hidden="true"></i>
     </button>
-    <button type="button" aria-label="Day plan" title="Day plan" @click="open('plan')">
+    <button type="button" aria-label="Progress" title="Progress" @click="open('plan')">
       <i class="pi pi-calendar" aria-hidden="true"></i>
     </button>
     <button type="button" aria-label="Settings" title="Settings" @click="open('settings')">
@@ -76,33 +89,56 @@
     </button>
   </div>
 
-  <button
-    v-if="traffic?.paymentDue && !(cashier && day >= 28)"
-    class="collect-payment"
-    type="button"
-    @click="$emit('collect-payment')"
+  <section
+    v-if="panel"
+    class="drawer"
+    :class="{
+      'progress-drawer':
+        panel === 'plan' ||
+        panel === 'jobs' ||
+        panel === 'parts' ||
+        panel === 'staff' ||
+        panel === 'recruitment' ||
+        panel === 'reviews' ||
+        panel === 'build',
+    }"
+    :aria-label="panelTitle"
+    @keydown.esc="panel = null"
   >
-    <i class="pi pi-credit-card" aria-hidden="true"></i> Collect payment
-  </button>
-
-  <section v-if="panel" class="drawer" :aria-label="panelTitle" @keydown.esc="panel = null">
     <header>
-      <h2>{{ panelTitle }}</h2>
+      <h2>
+        <span
+          v-if="panel === 'plan' || panel === 'jobs'"
+          class="progress-emblem"
+          aria-hidden="true"
+        >
+          <i class="pi pi-calendar"></i>
+        </span>
+        <span v-if="panel === 'parts'" class="progress-emblem" aria-hidden="true">
+          <i class="pi pi-box"></i>
+        </span>
+        <span
+          v-if="panel === 'staff' || panel === 'recruitment'"
+          class="progress-emblem"
+          aria-hidden="true"
+        >
+          <i class="pi pi-users"></i>
+        </span>
+        <span v-if="panel === 'reviews'" class="progress-emblem" aria-hidden="true">
+          <i class="pi pi-star-fill"></i>
+        </span>
+        <span v-if="panel === 'build'" class="progress-emblem" aria-hidden="true">
+          <i class="pi pi-hammer"></i>
+        </span>
+        {{ panelTitle }}
+      </h2>
       <button type="button" aria-label="Close panel" @click="panel = null">
         <i class="pi pi-times" aria-hidden="true"></i>
       </button>
     </header>
 
     <template v-if="panel === 'plan' || panel === 'jobs'">
-      <div v-if="panel === 'plan'" class="day-picker">
-        <label for="preview-day">Preview day</label>
-        <select id="preview-day" v-model.number="day">
-          <option v-for="entry in progression" :key="entry.day" :value="entry.day">
-            Day {{ entry.day }}
-          </option>
-        </select>
-      </div>
-      <div v-if="panel === 'plan'" class="tabs">
+      <div v-if="panel === 'plan'" class="mission-tabs" aria-label="Mission panel views">
         <button
           v-for="tab in planTabs"
           :key="tab.key"
@@ -110,30 +146,86 @@
           :aria-pressed="planTab === tab.key"
           @click="planTab = tab.key"
         >
-          {{ tab.label }}
+          <i class="pi" :class="tab.icon" aria-hidden="true"></i> {{ tab.label }}
         </button>
       </div>
-      <ul v-if="panel === 'jobs' || planTab === 'missions'" class="bullet-list">
-        <li v-for="objective in entry.objectives" :key="objective">
-          {{ objective }}
-          <span v-if="objectiveProgress(objective) !== null" class="objective-count">{{
-            objectiveProgress(objective)
-          }}</span>
+      <ul v-if="panel === 'jobs' || planTab === 'missions'" class="mission-list">
+        <li v-for="mission in missions" :key="mission.label">
+          <span
+            class="mission-icon"
+            :class="{ 'payment-icon': mission.icon === 'pi-credit-card' }"
+            aria-hidden="true"
+          >
+            <i class="pi" :class="mission.icon"></i>
+          </span>
+          <div class="mission-content">
+            <span class="mission-label">{{ mission.label }}</span>
+            <small v-if="!mission.goals.length" class="untracked-mission">Preview objective</small>
+            <div v-for="goal in mission.goals" :key="goal.label" class="mission-meter">
+              <progress
+                :aria-label="goal.label || mission.label"
+                :max="goal.target"
+                :value="Math.min(goal.current, goal.target)"
+              ></progress>
+              <span aria-hidden="true">
+                {{ goal.current }} / {{ goal.target }}{{ goal.label && ' ' + goal.label }}
+              </span>
+            </div>
+          </div>
         </li>
       </ul>
-      <template v-else-if="planTab === 'unlocks'">
-        <p>{{ entry.unlock }}</p>
-        <p>Speed cap · Level {{ entry.speedCap }}</p>
-      </template>
-      <template v-else>
-        <p v-for="rule in allRules" :key="rule">{{ rule }}</p>
-      </template>
+      <section v-else class="unlock-summary" aria-labelledby="day-unlocks-title">
+        <h3 id="day-unlocks-title" class="unlock-banner">
+          <i class="pi pi-lock-open" aria-hidden="true"></i> Day {{ day }} Unlocks
+        </h3>
+        <p v-if="day === 1" class="unlock-intro">
+          Start washing and soaping cars in your first bay. Collect payments at the counter, restock
+          shampoo manually, and queue up to three cars in the waiting area.
+        </p>
+        <ul class="unlock-grid">
+          <li v-for="unlock in dayUnlocks" :key="unlock.title" class="unlock-card">
+            <span class="unlock-art" :class="unlock.theme" aria-hidden="true">
+              <i class="pi" :class="unlock.icon"></i>
+            </span>
+            <div>
+              <h4>{{ unlock.title }}</h4>
+              <span class="unlock-badge" :class="{ 'preview-badge': unlock.preview }">
+                <i
+                  class="pi"
+                  :class="unlock.preview ? 'pi-eye' : 'pi-check'"
+                  aria-hidden="true"
+                ></i>
+                {{ unlock.preview ? 'Preview' : 'Unlocked' }}
+              </span>
+            </div>
+          </li>
+        </ul>
+        <p class="unlock-speed">Speed cap · Level {{ entry.speedCap }}</p>
+      </section>
     </template>
 
-    <template v-else-if="panel === 'overview'">
+    <footer v-if="panel === 'plan'" class="day-settlement">
+      <span>Payroll · {{ balanceFormat.format(payroll) }} coins</span>
+      <button
+        type="button"
+        class="restock-button"
+        :disabled="!missionsComplete || coins < payroll || day === progression.length"
+        @click="$emit('next-day', day)"
+      >
+        {{ customersOnSite ? 'Close for the day' : 'Start next day' }}
+      </button>
+      <p v-if="day === progression.length">Final day reached.</p>
+      <p v-else-if="!missionsComplete">Complete the tracked missions to end the day.</p>
+      <p v-else-if="coins < payroll">Earn enough coins to cover payroll.</p>
+      <p v-else-if="customersOnSite">
+        Close intake and finish serving the remaining customers first.
+      </p>
+    </footer>
+
+    <template v-if="panel === 'overview'">
       <dl class="stats">
         <div>
-          <dt>Preview day</dt>
+          <dt>Current day</dt>
           <dd>{{ day }} / {{ progression.length }}</dd>
         </div>
         <div>
@@ -151,20 +243,6 @@
       </dl>
     </template>
 
-    <template v-else-if="panel === 'business'">
-      <p>{{ entry.unlock }}</p>
-      <div class="setting-row">
-        <label for="traffic-event">Event traffic preview</label>
-        <select id="traffic-event" v-model="trafficEvent">
-          <option value="">Regular customers</option>
-          <option v-for="event in availableEvents" :key="event.key" :value="event.key">
-            {{ event.label }}
-          </option>
-        </select>
-      </div>
-      <p v-if="!availableEvents.length">Customer Rush opens on Day 5.</p>
-    </template>
-
     <template v-else-if="panel === 'settings'">
       <div class="setting-row">
         <label for="color-intensity">Color intensity</label>
@@ -176,111 +254,303 @@
       <button type="button" class="panel-action" @click="$emit('reset-camera')">
         Reset camera
       </button>
+      <button type="button" class="panel-action sign-out" @click="$emit('sign-out')">
+        Sign out
+      </button>
     </template>
 
-    <template
-      v-else-if="
-        panel === 'build' || panel === 'parts' || panel === 'staff' || panel === 'technology'
-      "
-    >
-      <ul class="catalog">
-        <li v-for="item in catalogs[panel]" :key="item.label">
-          <span>{{ item.label }}</span>
-          <span class="date" :class="{ available: day >= item.day }">{{
-            day >= item.day ? 'Available' : 'Day ' + item.day
-          }}</span>
+    <ul v-else-if="panel === 'parts'" class="panel-item-list">
+      <li v-for="rack in stocks" :key="rack.label" class="panel-item-card">
+        <span class="mission-icon" aria-hidden="true"><i class="pi pi-box"></i></span>
+        <div class="stock-info">
+          <strong>{{ rack.label }}</strong>
+          <template v-if="rack.owned && day >= rack.day">
+            <span>{{ rack.units }} / {{ rack.capacity }} left</span>
+            <progress
+              :aria-label="rack.label + ' stock remaining'"
+              :value="rack.units"
+              :max="rack.capacity"
+            ></progress>
+          </template>
+          <span v-else-if="day < rack.day">
+            <i class="pi pi-lock" aria-hidden="true"></i> Unlocks Day {{ rack.day }}
+          </span>
+          <span v-else>Purchase this rack in Build</span>
+        </div>
+        <button
+          v-if="rack.owned && day >= rack.day"
+          type="button"
+          class="restock-button"
+          :aria-label="'Restock ' + rack.label"
+          :disabled="rack.units >= rack.capacity || rack.restockSeconds > 0"
+          @click="$emit('restock', rack.label)"
+        >
+          {{ rack.restockSeconds > 0 ? rack.restockSeconds + 's' : 'Restock' }}
+        </button>
+      </li>
+    </ul>
+
+    <template v-else-if="panel === 'staff'">
+      <button
+        v-if="day >= recruitmentDay"
+        class="restock-button recruitment-action"
+        type="button"
+        @click="openRecruitment"
+      >
+        <i class="pi pi-user-plus" aria-hidden="true"></i> View applicants
+      </button>
+      <ul class="panel-item-list">
+        <li v-for="item in staffRoles" :key="item.id" class="panel-item-card staff-card">
+          <span class="mission-icon" aria-hidden="true"><i class="pi pi-user"></i></span>
+          <div class="stock-info">
+            <strong>{{ item.label }}</strong>
+            <span v-if="hiredEmployee(item.id)">
+              {{ hiredEmployee(item.id)?.name }} · {{ hiredEmployee(item.id)?.salary }} coins/day
+            </span>
+          </div>
+          <span class="unlock-badge" :class="{ 'preview-badge': day < item.day }">
+            <i class="pi" :class="day < item.day ? 'pi-lock' : 'pi-check'" aria-hidden="true"></i>
+            {{
+              day < item.day ? 'Day ' + item.day : hiredEmployee(item.id) ? 'Hired' : 'Available'
+            }}
+          </span>
         </li>
       </ul>
+      <p v-if="day < recruitmentDay">Recruitment opens on Day {{ recruitmentDay }}.</p>
     </template>
 
-    <template v-else>
-      <ul class="bullet-list">
-        <li v-for="line in notes[panel]" :key="line">{{ line }}</li>
+    <template v-else-if="panel === 'recruitment'">
+      <button class="restock-button recruitment-action" type="button" @click="panel = 'staff'">
+        <i class="pi pi-arrow-left" aria-hidden="true"></i> Staff
+      </button>
+      <ul v-if="availableApplicants.length" class="panel-item-list">
+        <li
+          v-for="candidate in availableApplicants"
+          :key="candidate.role + candidate.name"
+          class="panel-item-card"
+        >
+          <span class="mission-icon" aria-hidden="true"><i class="pi pi-user"></i></span>
+          <div class="stock-info">
+            <strong>{{ candidate.name }}</strong>
+            <span>{{ staffRoles.find((role) => role.id === candidate.role)?.label }}</span>
+            <span class="applicant-quip">{{ staffProfile(candidate).quip }}</span>
+            <span>
+              {{ staffProfile(candidate).action }} in {{ staffProfile(candidate).seconds }}s ·
+              {{ candidate.salary }} coins/day
+            </span>
+          </div>
+          <button
+            class="restock-button"
+            type="button"
+            :aria-label="'Hire ' + candidate.name"
+            :disabled="coins < payroll + candidate.salary"
+            @click="$emit('hire', candidate)"
+          >
+            Hire
+          </button>
+        </li>
       </ul>
+      <p v-else>No vacancies for unlocked roles.</p>
+      <p v-if="availableApplicants.some((candidate) => coins < payroll + candidate.salary)">
+        You need enough coins to cover a full day’s payroll before hiring.
+      </p>
     </template>
+
+    <template v-else-if="panel === 'build'">
+      <div class="build-balance">
+        <span class="coin-icon" aria-hidden="true">$</span>
+        <strong>{{ balanceFormat.format(coins) }} coins</strong>
+      </div>
+      <section v-for="group in buildGroups" :key="group.label" class="build-group">
+        <h3>{{ group.label }}</h3>
+        <ul class="panel-item-list">
+          <li v-for="item in group.items" :key="item.id" class="panel-item-card">
+            <span class="mission-icon" aria-hidden="true">
+              <i class="pi" :class="item.bay ? 'pi-car' : 'pi-box'"></i>
+            </span>
+            <div class="stock-info">
+              <strong>{{ item.label }}{{ item.bay ? '' : ' rack' }}</strong>
+              <span v-if="day < item.day">Unlocks Day {{ item.day }}</span>
+              <span v-else-if="item.owned">Built</span>
+              <span v-else-if="coins < item.price"
+                >Need {{ balanceFormat.format(item.price - coins) }} more coins</span
+              >
+            </div>
+            <span v-if="day >= item.day && item.owned" class="unlock-badge">
+              <i class="pi pi-check" aria-hidden="true"></i> Owned
+            </span>
+            <button
+              v-else
+              type="button"
+              class="restock-button"
+              :aria-label="'Build ' + item.label + ' for ' + item.price + ' coins'"
+              :disabled="day < item.day || coins < item.price"
+              @click="$emit('buy-build', item.id)"
+            >
+              <i class="pi" :class="day < item.day ? 'pi-lock' : 'pi-plus'" aria-hidden="true"></i>
+              {{ balanceFormat.format(item.price) }}
+            </button>
+          </li>
+        </ul>
+      </section>
+    </template>
+
+    <section v-else-if="panel === 'reviews'" class="reviews-card" aria-label="Customer feedback">
+      <template v-if="reviewCount">
+        <div class="review-heading">
+          <span class="review-emoji" aria-hidden="true">{{ reviewMood.emoji }}</span>
+          <div>
+            <h3>Customer happiness</h3>
+            <p>{{ reviewMood.label }}</p>
+          </div>
+          <strong>{{ happiness }}%</strong>
+        </div>
+        <div class="mission-meter happiness-meter" :class="reviewMood.tone">
+          <progress aria-label="Customer happiness" :value="happiness" max="100"></progress>
+        </div>
+        <div class="review-rating">
+          <div
+            class="review-stars"
+            role="img"
+            :aria-label="starRating + ' out of 5 stars'"
+            :style="{ '--star-fill': happiness + '%' }"
+          >
+            <span class="star-row" aria-hidden="true">
+              <i v-for="star in 5" :key="star" class="pi pi-star-fill"></i>
+            </span>
+            <span class="star-row star-row-filled" aria-hidden="true">
+              <i v-for="star in 5" :key="star" class="pi pi-star-fill"></i>
+            </span>
+          </div>
+          <strong aria-hidden="true">{{ starRating }} / 5</strong>
+          <span>{{ reviewCount }} {{ reviewCount === 1 ? 'review' : 'reviews' }}</span>
+        </div>
+      </template>
+      <p v-else class="reviews-empty">
+        Ratings appear after a service finishes or a customer leaves without one.
+      </p>
+    </section>
   </section>
 </template>
 
 <script setup lang="ts">
-import { computed, onUnmounted, ref, watch } from 'vue'
+import { computed, ref } from 'vue'
 import logoUrl from '@/assets/Idle Car Wash Empire Logo.png?url'
-import { progression, rules } from './progression'
-import type { TrafficEvent, TrafficStats } from './traffic.js'
+import { progression, type BuildItem, type RackStock } from './progression'
+import type { TrafficStats } from './traffic.js'
+import {
+  generateApplicants,
+  recruitmentDay,
+  staffProfile,
+  staffRoles,
+  type Employee,
+} from './staff'
 
-type Management =
-  | 'jobs'
-  | 'parts'
-  | 'staff'
-  | 'finance'
-  | 'reviews'
-  | 'business'
-  | 'technology'
-  | 'prices'
-  | 'build'
-type Panel = Management | 'plan' | 'overview' | 'settings'
-type CatalogKey = 'parts' | 'staff' | 'technology' | 'build'
-type NoteKey = 'finance' | 'reviews' | 'prices'
+type Management = 'jobs' | 'parts' | 'staff' | 'reviews' | 'build'
+type Panel = Management | 'plan' | 'overview' | 'settings' | 'recruitment'
 
-const day = defineModel<number>('day', { required: true })
 const colorMode = defineModel<'vibrant' | 'soft'>('colorMode', { required: true })
-const trafficEvent = defineModel<TrafficEvent>('trafficEvent', { required: true })
-const cashier = defineModel<boolean>('cashier', { required: true })
-const props = defineProps<{ traffic: TrafficStats | null }>()
-defineEmits<{ 'reset-camera': []; 'collect-payment': [] }>()
+const props = defineProps<{
+  day: number
+  previewMode: boolean
+  staff: Employee[]
+  payroll: number
+  restockedUnits: number
+  customersOnSite: number
+  traffic: TrafficStats | null
+  stocks: RackStock[]
+  buildings: BuildItem[]
+  coins: number
+  mechanicalBolts: number
+  gameTime: string
+  isNight: boolean
+}>()
+const balanceFormat = new Intl.NumberFormat()
+defineEmits<{
+  'reset-camera': []
+  'sign-out': []
+  restock: [label: string]
+  'buy-build': [id: string]
+  hire: [employee: Employee]
+  'next-day': [day: number]
+  'skip-day': [offset: -1 | 1]
+}>()
 
 const navigation: { key: Management; label: string; icon: string; color: string }[] = [
   { key: 'jobs', label: 'Jobs', icon: 'pi-list-check', color: 'mint' },
-  { key: 'parts', label: 'Parts', icon: 'pi-box', color: 'amber' },
+  { key: 'parts', label: 'Stocks', icon: 'pi-box', color: 'amber' },
   { key: 'staff', label: 'Staff', icon: 'pi-users', color: 'sky' },
-  { key: 'finance', label: 'Finance', icon: 'pi-wallet', color: 'amber' },
   { key: 'reviews', label: 'Reviews', icon: 'pi-star', color: 'coral' },
-  { key: 'business', label: 'Business', icon: 'pi-shop', color: 'mint' },
-  { key: 'technology', label: 'Technology', icon: 'pi-bolt', color: 'sky' },
-  { key: 'prices', label: 'Prices', icon: 'pi-tag', color: 'coral' },
   { key: 'build', label: 'Build', icon: 'pi-hammer', color: 'amber' },
 ]
 const quick = [
-  { key: 'parts', label: 'Supply', icon: 'pi-box', color: 'amber' },
-  { key: 'technology', label: 'Upgrade', icon: 'pi-arrow-up', color: 'mint' },
+  { key: 'parts', label: 'Stocks', icon: 'pi-box', color: 'amber' },
   { key: 'staff', label: 'Hire', icon: 'pi-user-plus', color: 'sky' },
 ] as const
 const planTabs = [
-  { key: 'missions', label: 'Missions' },
-  { key: 'unlocks', label: 'Unlocks' },
-  { key: 'rules', label: 'Rules' },
+  { key: 'missions', label: 'Missions', icon: 'pi-bullseye' },
+  { key: 'unlocks', label: 'Unlocks', icon: 'pi-box' },
 ] as const
 const panels = {
-  plan: 'Day plan',
+  plan: 'Progress',
   overview: 'Overview',
   settings: 'Settings',
+  recruitment: 'Applicants',
 }
-const allRules = [...rules.speedAndEvents, ...rules.difficulty]
-const events = [
-  { key: 'rush', label: 'Customer Rush', day: 5 },
-  { key: 'rain', label: 'Rainy Day Rush', day: 39 },
-  { key: 'club', label: 'Car Club Meet', day: 60 },
-  { key: 'vip', label: 'VIP Customer', day: 76 },
-  { key: 'convention', label: 'Luxury Car Convention', day: 84 },
-] as const
-const availableEvents = computed(() => events.filter((event) => day.value >= event.day))
-
-watch(availableEvents, (available) => {
-  if (trafficEvent.value && !available.some((event) => event.key === trafficEvent.value))
-    trafficEvent.value = ''
-})
-
-function objectiveProgress(text: string) {
+function objectiveGoals(text: string) {
   const stats = props.traffic
-  if (!stats) return null
+  if (!stats) return []
   const objective = text.toLowerCase()
+  const bayBuild = /^construct bay ([2-4])/.exec(objective)
+  const rackBuild = /^purchase an? (.+?) (?:supply )?rack/.exec(objective)
+  const buildId = bayBuild?.[1]
+    ? 'bay-' + bayBuild[1]
+    : rackBuild?.[1]?.replace(' towel', '').replace(/ /g, '-')
+  const building = props.buildings.find((item) => item.id === buildId)
+  if (building) return [{ current: Number(building.owned), target: 1, label: '' }]
   const count = (value: string) => Number(value.replace(/,/g, ''))
+  const coinsGoal = /^earn ([0-9,]+) coins/.exec(objective)
+  if (coinsGoal?.[1])
+    return [{ current: stats.payments * 100, target: count(coinsGoal[1]), label: '' }]
+  const balanceGoal = /^accumulate (?:a balance of )?([0-9,]+) coins/.exec(objective)
+  if (balanceGoal?.[1]) return [{ current: props.coins, target: count(balanceGoal[1]), label: '' }]
+  const shampooGoal = /^purchase ([0-9,]+) shampoo stocks/.exec(objective)
+  if (shampooGoal?.[1])
+    return [{ current: props.restockedUnits, target: count(shampooGoal[1]), label: '' }]
+  const serviced = /^complete ([0-9,]+) (soaping|waxing|employee-assisted) services/.exec(objective)
+  if (serviced?.[1] && serviced[2]) {
+    const service = serviced[2]
+    const current =
+      service === 'employee-assisted'
+        ? stats.assistedServices
+        : (stats.byService[service === 'soaping' ? 'Soaping' : 'Waxing'] ?? 0)
+    return [{ current, target: count(serviced[1]), label: '' }]
+  }
+  const hireGoal = /^hire (?:the |a )?(first|second|third|fourth) employee/.exec(objective)
+  if (hireGoal?.[1]) {
+    const slot = ['first', 'second', 'third', 'fourth'].indexOf(hireGoal[1]) + 1
+    return [
+      {
+        current: Number(props.staff.some((member) => member.role === 'wash' + slot)),
+        target: 1,
+        label: '',
+      },
+    ]
+  }
   const washes = /^wash ([\d,]+) cars/.exec(objective)
-  if (washes?.[1]) return stats.washed + ' / ' + count(washes[1])
+  if (washes?.[1]) return [{ current: stats.washed, target: count(washes[1]), label: '' }]
   const payment = /^collect ([\d,]+) (automated )?payments/.exec(objective)
   if (payment?.[1])
-    return (payment[2] ? stats.automatedPayments : stats.payments) + ' / ' + count(payment[1])
+    return [
+      {
+        current: payment[2] ? stats.automatedPayments : stats.payments,
+        target: count(payment[1]),
+        label: '',
+      },
+    ]
   const bay = /^serve ([\d,]+) cars in bay (\d+)/.exec(objective)
-  if (bay?.[1] && bay[2]) return (stats.byBay[Number(bay[2])] ?? 0) + ' / ' + count(bay[1])
+  if (bay?.[1] && bay[2])
+    return [{ current: stats.byBay[Number(bay[2])] ?? 0, target: count(bay[1]), label: '' }]
   if (/^serve/.test(objective)) {
     const types = [
       ...objective.matchAll(
@@ -295,22 +565,67 @@ function objectiveProgress(text: string) {
       if (type.includes('exotic')) return 'exotic car'
       return type.startsWith('sedan') ? 'sedan' : 'hatchback'
     }
-    if (types.length)
-      return types
-        .map((match) => {
-          const category = mapType(match[2]!)
-          return (stats.byType[category] ?? 0) + ' / ' + count(match[1]!) + ' ' + category
-        })
-        .join(' � ')
+    return types
+      .filter((match) => !/sports|vip|exotic/i.test(match[2]!))
+      .map((match) => {
+        const category = mapType(match[2]!)
+        return { current: stats.byType[category] ?? 0, target: count(match[1]!), label: category }
+      })
   }
-  return null
+  return []
 }
 const panel = ref<Panel | null>(null)
 const planTab = ref<(typeof planTabs)[number]['key']>('missions')
-const playing = ref(false)
-let timer: number | undefined
+const applicants = ref<Employee[]>([])
+let applicantsDay = 0
+const hiredEmployee = (role: Employee['role']) =>
+  props.staff.find((employee) => employee.role === role)
+const availableApplicants = computed(() =>
+  applicants.value.filter((candidate) => !hiredEmployee(candidate.role)),
+)
 
-const entry = computed(() => progression[day.value - 1]!)
+function openRecruitment() {
+  if (applicantsDay !== props.day) {
+    applicants.value = generateApplicants(props.day, props.staff)
+    applicantsDay = props.day
+  }
+  panel.value = 'recruitment'
+}
+const entry = computed(() => progression[props.day - 1]!)
+const starterUnlocks = [
+  { title: 'Wash Bay 1', icon: 'pi-car', theme: 'wash-art', preview: false },
+  { title: 'Payment Counter', icon: 'pi-desktop', theme: 'counter-art', preview: false },
+]
+const dayUnlocks = computed(() => {
+  if (props.day === 1) return starterUnlocks
+
+  return entry.value.unlock
+    .replace(/\. Global speed cap increases.*$/, '')
+    .replace(/construction preview and /i, 'construction preview; ')
+    .replace(/\.\s*$/, '')
+    .split(/\.\s+(?=[A-Z])|; (?=(?:office|premium service packages))/i)
+    .map((title) => ({
+      title,
+      icon: 'pi-box',
+      theme: 'general-art',
+      preview: /construction preview/i.test(title),
+    }))
+})
+const missions = computed(() =>
+  entry.value.objectives.map((label) => ({
+    label,
+    icon: /^collect/i.test(label)
+      ? 'pi-credit-card'
+      : /^(wash|serve)/i.test(label)
+        ? 'pi-car'
+        : 'pi-flag',
+    goals: objectiveGoals(label),
+  })),
+)
+const missionsComplete = computed(() => {
+  const tracked = missions.value.flatMap((mission) => mission.goals)
+  return tracked.length > 0 && tracked.every((goal) => goal.current >= goal.target)
+})
 const panelTitle = computed(() => {
   if (!panel.value) return ''
   return (
@@ -318,85 +633,28 @@ const panelTitle = computed(() => {
     panels[panel.value as keyof typeof panels]
   )
 })
-const bayCount = computed(() => catalogs.build.filter((item) => day.value >= item.day).length)
-const rackCount = computed(() => catalogs.parts.filter((item) => day.value >= item.day).length)
-const catalogs: Record<CatalogKey, { label: string; day: number }[]> = {
-  build: [1, 16, 31, 51].map((day, index) => ({ label: 'Wash Bay ' + (index + 1), day })),
-  parts: [
-    { label: 'Car shampoo', day: 1 },
-    { label: 'Car wax', day: 7 },
-    { label: 'Engine oil', day: 20 },
-    { label: 'Detailing supplies', day: 26 },
-    { label: 'Tire shine', day: 35 },
-    { label: 'Glass cleaner', day: 40 },
-    { label: 'Interior cleaner', day: 46 },
-    { label: 'Brake fluid', day: 54 },
-    { label: 'Wheel cleaner', day: 56 },
-    { label: 'Coolant', day: 58 },
-    { label: 'Microfiber towels', day: 61 },
-    { label: 'Degreaser', day: 63 },
-  ],
-  staff: [
-    { label: 'Recruitment', day: 10 },
-    { label: 'First washing employee', day: 11 },
-    { label: 'Second washing employee', day: 17 },
-    { label: 'Office cashier', day: 28 },
-    { label: 'Third washing employee', day: 32 },
-    { label: 'Fourth washing employee', day: 52 },
-    { label: 'Inventory assistant', day: 66 },
-  ],
-  technology: [
-    { label: 'Manual payment and restocking', day: 1 },
-    { label: 'Equipment maintenance', day: 21 },
-    { label: 'Automatic payment', day: 28 },
-    { label: 'Bulk supply purchasing', day: 49 },
-    { label: 'Automatic restocking', day: 66 },
-  ],
-}
-const notes = computed<Record<NoteKey, string[]>>(() => ({
-  finance: [
-    'Payment speed cap · Level ' + entry.value.speedCap,
-    ...entry.value.objectives.filter((objective) => /coins|payments|profit/i.test(objective)),
-    ...rules.difficulty.filter((rule) => rule.startsWith('Operational expenses')),
-  ],
-  reviews: [
-    ...entry.value.objectives.filter((objective) => /satisfaction/i.test(objective)),
-    ...rules.difficulty.filter((rule) => rule.startsWith('Customer patience')),
-  ],
-  business: [
-    entry.value.unlock,
-    ...rules.speedAndEvents.filter((rule) => rule.startsWith('Five repeatable')),
-  ],
-  prices: [
-    'Day 50 · Premium packages become available.',
-    'Day 70 · Luxury packages become available for eligible events.',
-    'Day 72 · Premium service pricing upgrade unlocks.',
-  ],
-}))
+const bayCount = computed(
+  () => props.buildings.filter((item) => item.bay && item.owned && props.day >= item.day).length,
+)
+const rackCount = computed(
+  () => props.stocks.filter((item) => item.owned && props.day >= item.day).length,
+)
+const buildGroups = computed(() => [
+  { label: 'Wash bays', items: props.buildings.filter((item) => item.bay) },
+  { label: 'Supply racks', items: props.buildings.filter((item) => !item.bay) },
+])
+const reviewCount = computed(() => props.traffic?.reviewCount ?? 0)
+const happiness = computed(() => Math.round(props.traffic?.reviewScore ?? 0))
+const starRating = computed(() => ((props.traffic?.reviewScore ?? 0) / 20).toFixed(1))
+const reviewMood = computed(() => {
+  if (happiness.value >= 85) return { emoji: '😄', label: 'Happy', tone: 'happy' }
+  if (happiness.value >= 60) return { emoji: '😐', label: 'Satisfied', tone: 'okay' }
+  return { emoji: '😟', label: 'Unhappy', tone: 'unhappy' }
+})
 
 function open(current: Panel) {
-  playing.value = false
   panel.value = panel.value === current ? null : current
 }
-
-function step(delta: number) {
-  day.value = Math.min(progression.length, Math.max(1, day.value + delta))
-  if (day.value === progression.length) playing.value = false
-}
-
-function stopTimer() {
-  if (timer !== undefined) window.clearInterval(timer)
-  timer = undefined
-}
-
-watch(playing, (active) => {
-  stopTimer()
-  if (!active) return
-  panel.value = null
-  if (day.value === progression.length) day.value = 1
-  timer = window.setInterval(() => step(1), 1400)
-})
-onUnmounted(stopTimer)
 </script>
 
 <style scoped>
@@ -433,6 +691,68 @@ onUnmounted(stopTimer)
     0 3px 0 #203e628a,
     0 5px 16px #1227444f;
 }
+.currency-balances {
+  position: absolute;
+  top: 17px;
+  left: 50%;
+  transform: translateX(-50%);
+  display: flex;
+  gap: 6px;
+  margin: 0;
+  pointer-events: none;
+}
+.currency-balance {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 7px 11px;
+  color: #132a47;
+  background: linear-gradient(#fff, #d9edf7);
+  border: 1px solid #fff;
+  border-radius: 12px;
+  box-shadow:
+    0 3px 0 #203e628a,
+    0 5px 16px #1227444f;
+  white-space: nowrap;
+  font-size: 12px;
+  font-weight: 750;
+}
+.currency-balance dt {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.currency-balance dd {
+  margin: 0;
+  font-size: 15px;
+  font-weight: 850;
+  font-variant-numeric: tabular-nums;
+}
+.coin-icon,
+.bolt-icon {
+  display: inline-grid;
+  place-items: center;
+  width: 18px;
+  height: 18px;
+}
+.coin-icon {
+  color: #623600;
+  background: #ffca51;
+  border: 2px solid #d98d12;
+  border-radius: 50%;
+  font-size: 11px;
+}
+.bolt-icon {
+  clip-path: polygon(25% 0, 75% 0, 100% 50%, 75% 100%, 25% 100%, 0 50%);
+  background: #68869d;
+}
+.bolt-icon::after {
+  width: 7px;
+  height: 7px;
+  background: #e8f4fa;
+  border-radius: 50%;
+  content: '';
+}
 .day-chip,
 .bay-count {
   display: inline-flex;
@@ -446,25 +766,33 @@ onUnmounted(stopTimer)
   border-radius: 10px;
   font-weight: 850;
 }
-.day-chip i {
-  color: #a4530b;
-}
-.transport {
-  display: flex;
-  align-items: center;
-  gap: 3px;
-}
-.transport button {
-  width: 32px;
-  height: 32px;
+.day-step {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 31px;
+  min-height: 33px;
+  color: #163f6d;
+  background: #d6efff;
   border-radius: 8px;
 }
-.transport .play {
-  color: #172843;
-  background: #ffd06b;
+.day-step:disabled {
+  opacity: 0.4;
 }
-.transport button:disabled {
-  opacity: 0.32;
+.day-chip .preview-badge {
+  padding: 1px 4px;
+  color: #523200;
+  background: #ffdc74;
+  border-radius: 5px;
+  font-size: 10px;
+}
+.day-clock {
+  padding-left: 7px;
+  border-left: 1px solid #75bedc;
+  font-variant-numeric: tabular-nums;
+}
+.day-chip i {
+  color: #a4530b;
 }
 .management {
   left: 14px;
@@ -582,9 +910,7 @@ select:focus-visible {
     0 12px 23px #0b223b55;
 }
 .drawer header,
-.day-picker,
 .setting-row,
-.catalog li,
 .stats div {
   display: flex;
   align-items: center;
@@ -601,73 +927,477 @@ select:focus-visible {
 }
 .drawer header button,
 .drawer select,
-.panel-action,
-.tabs button {
+.sign-out {
+  margin-left: 6px;
+}
+.panel-action {
   padding: 5px 9px;
   border-radius: 7px;
   background: #dceef8;
 }
 .drawer p,
-.bullet-list,
-.catalog,
 .stats {
   margin: 9px 0 0;
 }
-.bullet-list {
-  padding-left: 20px;
-  list-style: disc;
-}
-.bullet-list li + li {
-  margin-top: 5px;
-}
-.catalog li,
+
 .stats div {
   padding: 7px 0;
   border-bottom: 1px solid #cde2ee;
-}
-.date {
-  flex: none;
-  font-size: 11px;
-  color: #49627a;
-}
-.date.available {
-  color: #09715a;
 }
 .stats dd {
   margin: 0;
   font-weight: 850;
 }
-.tabs {
-  display: flex;
-  gap: 4px;
-  margin-top: 8px;
+.drawer.progress-drawer {
+  top: 121px;
+  right: auto;
+  left: 50%;
+  transform: translateX(-50%);
+  width: min(570px, calc(100% - 28px));
+  max-height: calc(100dvh - 178px);
+  padding: 0 12px 13px;
+  color: #142d52;
+  background: linear-gradient(#bce8ff, #80b9ec);
+  border: 3px solid #98deff;
+  border-bottom: 6px solid #ffc63b;
+  border-radius: 24px;
+  box-shadow:
+    0 6px 0 #955510,
+    0 12px 30px #06204c80;
 }
-.tabs button[aria-pressed='true'] {
+.progress-drawer header {
+  min-height: 68px;
+  margin: 0 -12px 10px;
+  padding: 8px 13px;
   color: #fff;
-  background: #205982;
+  background:
+    radial-gradient(circle at 69% 23%, #c4f8ff 0 4px, transparent 5px),
+    radial-gradient(circle at 73% 66%, #70deff 0 9px, transparent 10px),
+    radial-gradient(circle at 80% 25%, #92e6ff 0 6px, transparent 7px),
+    linear-gradient(145deg, #38bfff, #1454bc 68%, #143d8b);
+  border-bottom: 3px solid #63cfff;
 }
-.collect-payment {
-  position: absolute;
-  right: 14px;
-  bottom: 92px;
+.progress-drawer h2 {
   display: flex;
   align-items: center;
-  gap: 8px;
-  padding: 9px 12px;
-  color: #172843;
-  background: #ffd06b;
-  border: 1px solid #fff0b8;
-  border-radius: 10px;
-  box-shadow: 0 3px 8px #10274162;
+  gap: 10px;
+  color: #fff;
+  font-size: clamp(22px, 5vw, 32px);
+  font-weight: 950;
+  text-shadow: 0 3px #102b61;
 }
-.objective-count {
-  display: inline-block;
-  margin-left: 5px;
+.progress-emblem,
+.mission-icon {
+  display: grid;
+  flex: none;
+  place-items: center;
+  border: 2px solid #f7fcff;
+  box-shadow:
+    0 3px #2764a875,
+    inset 0 1px #fff9;
+}
+.progress-emblem {
+  width: 39px;
+  height: 39px;
+  transform: rotate(-9deg);
+  color: #173c79;
+  background: linear-gradient(#fff9d5, #ffc746);
+  border-color: #ffeaa2;
+  border-radius: 11px;
+}
+.progress-emblem i {
+  font-size: 20px;
+}
+.progress-drawer header button {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 39px;
+  height: 39px;
+  color: #fff;
+  background: linear-gradient(#ff7187, #d71950);
+  border: 2px solid #ffa3b5;
+  border-radius: 50%;
+  box-shadow: 0 3px #81143e;
+}
+.mission-tabs {
+  display: flex;
+  gap: 7px;
+  margin-bottom: 11px;
+}
+.mission-tabs button {
+  flex: 1;
+  padding: 8px 5px;
+  color: #fff;
+  background: linear-gradient(#497fbb, #224f8b);
+  border: 2px solid #72a4d9;
+  border-radius: 11px;
   font-weight: 850;
-  color: #136757;
+}
+.mission-tabs button[aria-pressed='true'] {
+  color: #442600;
+  background: linear-gradient(#fff27b, #ffb321);
+  border-color: #fff2aa;
+  box-shadow: 0 3px #c77b08;
+}
+.mission-tabs i {
+  margin-right: 4px;
+}
+.mission-list {
+  display: grid;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.mission-list li {
+  padding: 9px;
+  background: linear-gradient(#f3fbff, #d8edff);
+  border: 2px solid #f9feff;
+  border-radius: 14px;
+  box-shadow: 0 3px #6094ca;
+}
+.mission-list li {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+}
+.mission-icon {
+  width: 38px;
+  height: 38px;
+  color: #174777;
+  background: linear-gradient(#89e2ff, #5a9add);
+  border-radius: 11px;
+}
+.mission-icon.payment-icon {
+  color: #07554d;
+  background: linear-gradient(#94f0d5, #45c7a4);
+}
+.mission-content {
+  flex: 1;
+  min-width: 0;
+}
+.mission-label {
+  font-size: 15px;
+  font-weight: 850;
+}
+.mission-meter {
+  position: relative;
+  margin-top: 5px;
+}
+.mission-meter progress {
+  display: block;
+  width: 100%;
+  height: 19px;
+  overflow: hidden;
+  appearance: none;
+  background: #2c476b;
+  border: 2px solid #1e3558;
+  border-radius: 99px;
+}
+.mission-meter progress::-webkit-progress-bar {
+  background: #2c476b;
+}
+.mission-meter progress::-webkit-progress-value {
+  background: linear-gradient(#92f462, #27a537);
+  border-radius: 99px;
+}
+.mission-meter progress::-moz-progress-bar {
+  background: linear-gradient(#92f462, #27a537);
+  border-radius: 99px;
+}
+.mission-meter > span {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  color: #fff;
+  font-size: 11px;
+  font-weight: 850;
+  font-variant-numeric: tabular-nums;
+  text-shadow:
+    0 1px 2px #101e34,
+    0 -1px 2px #101e34;
+}
+.unlock-summary {
+  padding: 12px;
+  background: linear-gradient(#f4fbff, #d6ebff);
+  border: 2px solid #fff;
+  border-radius: 16px;
+  box-shadow: 0 3px #6094ca;
+}
+.unlock-banner {
+  width: fit-content;
+  margin: 0;
+  padding: 6px 24px 6px 9px;
+  color: #fff;
+  background: linear-gradient(112deg, #22558c 0 84%, #f5ab22 85% 91%, #ffd75c 92%);
+  border-radius: 9px;
+  font-size: 17px;
+  font-weight: 900;
+}
+.unlock-banner i {
+  margin-right: 4px;
+  color: #ffdb59;
+}
+.unlock-intro {
+  max-width: 50ch;
+  font-weight: 650;
+}
+.unlock-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 190px), 1fr));
+  gap: 8px;
+  margin: 12px 0 0;
+  padding: 0;
+  list-style: none;
+}
+.unlock-card {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  padding: 9px;
+  color: #13345e;
+  background: linear-gradient(#f6fcff, #e0f0ff);
+  border: 2px solid #b9d8f4;
+  border-radius: 13px;
+}
+.unlock-card h4 {
+  margin: 0 0 4px;
+  font-size: 14px;
+  font-weight: 900;
+}
+.unlock-art {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 46px;
+  height: 46px;
+  color: #074788;
+  background: linear-gradient(#ecfaff, #82c4f4);
+  border: 2px solid #fff;
+  border-radius: 11px;
+  box-shadow: 0 2px #6ca0ce;
+}
+.unlock-art i {
+  font-size: 23px;
+}
+.unlock-art.wash-art {
+  border-top: 5px solid #2896e4;
+}
+.unlock-art.counter-art {
+  background: linear-gradient(#c6f6ff, #66b8ec);
+  border-bottom: 5px solid #2686cf;
+}
+.unlock-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 8px;
+  color: #fff;
+  background: linear-gradient(#26894e, #15753b);
+  border-radius: 20px;
+  font-size: 11px;
+  font-weight: 850;
+}
+.unlock-badge.preview-badge {
+  background: #28619a;
+}
+.panel-item-list {
+  display: grid;
+  gap: 7px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.panel-item-card {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  padding: 9px;
+  background: linear-gradient(#f3fbff, #d8edff);
+  border: 2px solid #fff;
+  border-radius: 12px;
+  box-shadow: 0 3px #6094ca;
+}
+.reviews-card {
+  padding: 14px;
+  color: #142d52;
+  background: linear-gradient(#f3fbff, #d8edff);
+  border: 2px solid #fff;
+  border-radius: 14px;
+  box-shadow: 0 3px #6094ca;
+}
+.review-heading {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+}
+.review-emoji {
+  font-size: 28px;
+  line-height: 1;
+}
+.review-heading h3 {
+  margin: 0;
+  font-size: 15px;
+  font-weight: 900;
+}
+.review-heading p {
+  margin: 0;
+  color: #31567b;
+  font-size: 12px;
+}
+.review-heading strong {
+  margin-left: auto;
+  font-size: 19px;
+  font-variant-numeric: tabular-nums;
+}
+.happiness-meter {
+  margin-top: 8px;
+}
+.happiness-meter.okay progress::-webkit-progress-value {
+  background: #ffc457;
+}
+.happiness-meter.okay progress::-moz-progress-bar {
+  background: #ffc457;
+}
+.happiness-meter.unhappy progress::-webkit-progress-value {
+  background: #f47778;
+}
+.happiness-meter.unhappy progress::-moz-progress-bar {
+  background: #f47778;
+}
+.review-rating {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 5px 9px;
+  margin-top: 12px;
+}
+.review-rating > span {
+  margin-left: auto;
+  color: #31567b;
+  font-size: 12px;
+}
+.review-stars {
+  position: relative;
+  color: #97b3cf;
+}
+.star-row {
+  display: flex;
+  gap: 3px;
+}
+.star-row i {
+  font-size: 17px;
+}
+.star-row-filled {
+  position: absolute;
+  inset: 0;
+  color: #e7910d;
+  clip-path: inset(0 calc(100% - var(--star-fill)) 0 0);
+}
+.reviews-card .reviews-empty {
+  margin: 0;
+}
+.recruitment-action {
+  margin-bottom: 9px;
+}
+.untracked-mission {
+  display: block;
+  color: #416486;
+}
+.day-settlement {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 5px 10px;
+  margin-top: 12px;
+  padding: 8px 10px;
+  color: #143558;
+  background: #e3f3ff;
+  border-radius: 10px;
+  font-weight: 750;
+}
+.day-settlement p {
+  flex-basis: 100%;
+  margin: 0;
+  font-size: 12px;
+  font-weight: 600;
+}
+.build-balance {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  padding: 6px 9px;
+  color: #523200;
+  background: #ffe8a0;
+  border-radius: 8px;
+}
+.build-group h3 {
+  margin: 10px 0 5px;
+  color: #173f6d;
+  font-size: 14px;
+  font-weight: 900;
+}
+.staff-card strong {
+  flex: 1;
+  min-width: 0;
+}
+.staff-card .unlock-badge {
+  flex: none;
+  white-space: nowrap;
+}
+.stock-info {
+  display: grid;
+  flex: 1;
+  min-width: 0;
+  gap: 2px;
+}
+.stock-info span {
+  color: #31567b;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+.stock-info .applicant-quip {
+  font-style: italic;
+  font-weight: 750;
+}
+.stock-info progress {
+  width: 100%;
+  height: 7px;
+  accent-color: #168349;
+}
+.restock-button {
+  min-width: 66px;
+  padding: 6px 8px;
+  color: #442600;
+  background: linear-gradient(#fff27b, #ffb321);
+  border: 2px solid #fff2aa;
+  border-radius: 9px;
+  font-size: 12px;
+  font-weight: 850;
+}
+.restock-button:disabled {
+  color: #3e5871;
+  background: #dceaf7;
+  border-color: #f3faff;
+}
+.unlock-speed {
+  color: #234878;
+  font-size: 12px;
+  font-weight: 750;
+}
+.sign-out {
+  margin-left: 6px;
 }
 .panel-action {
   margin-top: 10px;
+}
+@media (max-width: 1240px) {
+  .currency-balances {
+    top: 71px;
+  }
 }
 @media (max-width: 760px) {
   .status-bar {
@@ -679,14 +1409,18 @@ select:focus-visible {
     display: none;
   }
   .utilities {
-    top: 69px;
+    top: 112px;
   }
   .utilities button {
     width: 35px;
     height: 35px;
   }
   .drawer {
-    top: 115px;
+    top: 155px;
+    max-height: calc(100dvh - 207px);
+  }
+  .drawer.progress-drawer {
+    top: 155px;
     max-height: calc(100dvh - 207px);
   }
   .management {
@@ -701,9 +1435,6 @@ select:focus-visible {
   .nav-label {
     display: none;
   }
-  .collect-payment {
-    bottom: 128px;
-  }
   .quick-actions {
     right: 9px;
     bottom: 9px;
@@ -711,6 +1442,15 @@ select:focus-visible {
   .quick-actions button {
     width: 55px;
     font-size: 11px;
+  }
+}
+@media (max-width: 380px) {
+  .brand {
+    width: 60px;
+  }
+  .day-chip {
+    gap: 5px;
+    padding-inline: 7px;
   }
 }
 </style>

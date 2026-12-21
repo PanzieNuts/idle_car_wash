@@ -4,6 +4,7 @@ import { axiosInterceptor } from './interceptors'
 
 export const http = axios.create({
   baseURL: env.api.url,
+  headers: { Accept: 'application/json' },
   timeout: env.api.timeout,
 })
 

@@ -1,30 +1,48 @@
 <template>
-  <main class="min-h-screen w-full flex items-center justify-center bg-slate-900 p-4">
-    <div class="w-full max-w-md rounded-2xl bg-slate-800 border border-slate-700 p-8 shadow-xl text-white">
-      <h1 class="text-2xl font-bold text-center mb-2">Idle Car Wash</h1>
-      <p class="text-sm text-slate-300 text-center mb-6">
-        Sign in with Google to save your car wash progress and earnings.
-      </p>
+  <main class="login-screen">
+    <section class="login-card" aria-labelledby="auth-title">
+      <img :src="logoUrl" alt="Idle Car Wash Empire" class="login-logo" />
+      <h1 id="auth-title">{{ registering ? 'Create an account' : 'Sign in' }}</h1>
 
-      <div v-if="!env.googleClientId" class="rounded-lg bg-amber-500/15 border border-amber-400/40 p-3 text-xs text-amber-200 mb-4">
-        Set <code>VITE_GOOGLE_CLIENT_ID</code> in <code>frontend/.env</code> to enable Google Sign-In.
-      </div>
+      <form @submit.prevent="submit">
+        <label v-if="registering">
+          Name
+          <input v-model.trim="name" type="text" autocomplete="name" required maxlength="255" />
+        </label>
+        <label>
+          Email
+          <input v-model.trim="email" type="email" autocomplete="email" required maxlength="255" />
+        </label>
+        <label>
+          Password
+          <input
+            v-model="password"
+            type="password"
+            :autocomplete="registering ? 'new-password' : 'current-password'"
+            :minlength="registering ? 8 : undefined"
+            maxlength="72"
+            required
+          />
+        </label>
+        <p v-if="errorMessage" class="auth-error" role="alert">{{ errorMessage }}</p>
+        <button type="submit" class="primary-action" :disabled="loading">
+          {{ loading ? 'Please wait…' : registering ? 'Create account' : 'Sign in' }}
+        </button>
+      </form>
 
-      <div v-if="errorMessage" class="rounded-lg bg-red-500/15 border border-red-400/40 p-3 text-xs text-red-200 mb-4">
-        {{ errorMessage }}
-      </div>
-
-      <div class="flex flex-col items-center gap-3">
-        <div ref="googleButtonRef" class="min-h-[44px] flex items-center justify-center" />
-        <p v-if="loading" class="text-xs text-slate-300">Signing in…</p>
-      </div>
-    </div>
+      <button type="button" class="switch-mode" :disabled="loading" @click="switchMode">
+        {{ registering ? 'Already have an account? Sign in' : 'New here? Create an account' }}
+      </button>
+      <div v-if="env.googleClientId" ref="googleButtonRef" class="google-action"></div>
+    </section>
   </main>
 </template>
 
 <script setup lang="ts">
 import { onMounted, ref } from 'vue'
-import { useRouter } from 'vue-router'
+import { useRoute, useRouter } from 'vue-router'
+import { isAxiosError } from 'axios'
+import logoUrl from '@/assets/Idle Car Wash Empire Logo.png?url'
 import { env } from '@/shared/configuration/env'
 import { TOKEN_KEY } from '@/shared/constant'
 import { authService } from './auth.service'
@@ -57,7 +75,40 @@ declare global {
 const router = useRouter()
 const googleButtonRef = ref<HTMLElement | null>(null)
 const loading = ref(false)
-const errorMessage = ref('')
+const route = useRoute()
+const errorMessage = ref(
+  route.query.unavailable ? 'Sign-in is temporarily unavailable. Try again.' : '',
+)
+const registering = ref(false)
+const name = ref('')
+const email = ref('')
+const password = ref('')
+
+function switchMode() {
+  registering.value = !registering.value
+  errorMessage.value = ''
+  password.value = ''
+}
+
+async function submit() {
+  loading.value = true
+  errorMessage.value = ''
+  try {
+    const credentials = { email: email.value, password: password.value }
+    const { data } = registering.value
+      ? await authService.register({ name: name.value, ...credentials })
+      : await authService.login(credentials)
+    sessionStorage.setItem(TOKEN_KEY, data.token)
+    await router.replace('/')
+  } catch (error) {
+    const message = isAxiosError<{ message?: string }>(error)
+      ? error.response?.data?.message
+      : undefined
+    errorMessage.value = message || 'Could not connect. Please try again.'
+  } finally {
+    loading.value = false
+  }
+}
 
 async function handleCredentialResponse(response: GoogleCredentialResponse) {
   loading.value = true
@@ -70,9 +121,10 @@ async function handleCredentialResponse(response: GoogleCredentialResponse) {
     })
 
     sessionStorage.setItem(TOKEN_KEY, data.token)
-    await router.push('/')
+    await router.replace('/')
   } catch (err: unknown) {
-    const axiosMessage = (err as { response?: { data?: { message?: string } } })?.response?.data?.message
+    const axiosMessage = (err as { response?: { data?: { message?: string } } })?.response?.data
+      ?.message
     errorMessage.value = axiosMessage || 'Google sign-in failed. Please try again.'
   } finally {
     loading.value = false
@@ -91,7 +143,7 @@ function initGoogleButton() {
   googleId.renderButton(googleButtonRef.value, {
     theme: 'outline',
     size: 'large',
-    width: 320,
+    width: 260,
   })
 }
 
@@ -125,3 +177,85 @@ onMounted(() => {
   document.head.appendChild(script)
 })
 </script>
+
+<style scoped>
+.login-screen {
+  display: grid;
+  place-items: center;
+  width: 100%;
+  min-height: 100dvh;
+  padding: 18px;
+  color: #142d52;
+  background: radial-gradient(ellipse at 50% 0%, #86d9ff, #2678c3 62%, #173e76);
+}
+.login-card {
+  width: min(100%, 390px);
+  padding: 20px;
+  background: linear-gradient(#f5fbff, #d9edff);
+  border: 3px solid #94ddff;
+  border-bottom: 6px solid #ffc63b;
+  border-radius: 22px;
+  box-shadow:
+    0 6px #955510,
+    0 16px 30px #06204c80;
+}
+.login-logo {
+  display: block;
+  width: 145px;
+  margin: 0 auto 8px;
+}
+h1 {
+  margin: 0 0 14px;
+  text-align: center;
+  font-size: 24px;
+  font-weight: 900;
+}
+form,
+label {
+  display: grid;
+  gap: 9px;
+}
+label {
+  gap: 4px;
+  font-size: 14px;
+  font-weight: 750;
+}
+input {
+  width: 100%;
+  padding: 8px 10px;
+  background: #fff;
+  border: 1px solid #779fcb;
+  border-radius: 8px;
+  font: inherit;
+}
+.primary-action {
+  margin-top: 4px;
+  padding: 9px;
+  color: #422500;
+  background: linear-gradient(#fff27b, #ffb321);
+  border: 2px solid #ffe085;
+  border-radius: 10px;
+  font-weight: 850;
+}
+.primary-action:disabled {
+  opacity: 0.6;
+}
+.switch-mode {
+  display: block;
+  margin: 12px auto 0;
+  color: #114e8b;
+  font-size: 13px;
+  font-weight: 750;
+  text-decoration: underline;
+}
+.auth-error {
+  margin: 0;
+  color: #a71b3e;
+  font-size: 13px;
+}
+.google-action {
+  display: grid;
+  justify-content: center;
+  margin-top: 12px;
+}
+</style>
