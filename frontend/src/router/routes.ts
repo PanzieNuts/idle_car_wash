@@ -9,7 +9,7 @@ export const routes: RouteRecordRaw[] = [
     path: '/',
     component: CarWash,
     meta: {
-      requiredAuth: false,
+      requiredAuth: true,
       layout: 'home',
       title: 'Idle Car Wash Empire',
     },

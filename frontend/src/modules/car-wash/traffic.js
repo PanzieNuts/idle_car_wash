@@ -4,12 +4,15 @@ import {
   CurvePath,
   Group,
   LineCurve3,
+  Matrix4,
   Mesh,
   MeshBasicMaterial,
   PlaneGeometry,
+  PointLight,
   QuadraticBezierCurve3,
   Vector3,
 } from 'three'
+import { OBB } from 'three/addons/math/OBB.js'
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
 import { DRACOLoader } from 'three/addons/loaders/DRACOLoader.js'
 import { $scene } from '@google/model-viewer/lib/model-viewer-base.js'
@@ -23,6 +26,25 @@ const vehicleUrls = Object.keys(assets)
   .sort()
   .map((key) => assets[key])
 const modelCache = new Map()
+const vehicleScale = 1.04
+const clearance = 0.12
+const maxTravelStep = 0.2
+const services = [
+  { name: 'Wash', emoji: '🚿', day: 1, seconds: 20, supply: 'Car shampoo' },
+  { name: 'Soaping', emoji: '🫧', day: 1, seconds: 15, supply: 'Car shampoo' },
+  { name: 'Waxing', emoji: '✨', day: 7, seconds: 25, supply: 'Car wax' },
+  { name: 'Oil change', emoji: '🛢️', day: 20, seconds: 40, supply: 'Engine oil' },
+  { name: 'Detailing', emoji: '🧽', day: 26, seconds: 45, supply: 'Detailing supplies' },
+  { name: 'Tire shine', emoji: '🛞', day: 35, seconds: 20, supply: 'Tire shine' },
+  { name: 'Glass cleaning', emoji: '🪟', day: 40, seconds: 15, supply: 'Glass cleaner' },
+  { name: 'Interior cleaning', emoji: '🧹', day: 46, seconds: 40, supply: 'Interior cleaner' },
+  { name: 'Brake fluid', emoji: '🔧', day: 54, seconds: 35, supply: 'Brake fluid' },
+  { name: 'Wheel cleaning', emoji: '🛞', day: 56, seconds: 25, supply: 'Wheel cleaner' },
+  { name: 'Coolant', emoji: '❄️', day: 58, seconds: 30, supply: 'Coolant' },
+  { name: 'Drying', emoji: '💨', day: 61, seconds: 15, supply: 'Microfiber towels' },
+  { name: 'Degreasing', emoji: '🧴', day: 63, seconds: 25, supply: 'Degreaser' },
+]
+const washLaneZ = 16.1
 const decoder = new DRACOLoader().setDecoderPath(import.meta.env.BASE_URL + 'draco/')
 const loader = new GLTFLoader().setDRACOLoader(decoder)
 
@@ -50,12 +72,16 @@ const families = [
 ]
 const emptyStats = () => ({
   highway: 0,
+  customers: 0,
+  assistedServices: 0,
+  byService: {},
   waiting: 0,
   washing: 0,
   washed: 0,
   payments: 0,
   automatedPayments: 0,
-  paymentDue: false,
+  reviewCount: 0,
+  reviewScore: 0,
   byType: {},
   byBay: {},
   byEvent: {},
@@ -71,7 +97,7 @@ function getModel(index) {
         scene.position.sub(new Vector3(center.x, bounds.min.y, center.z))
         const frame = new Group()
         frame.add(scene)
-        return frame
+        return { frame, size: bounds.getSize(new Vector3()) }
       })
       .catch((error) => {
         modelCache.delete(index)
@@ -139,7 +165,11 @@ function pickVehicle(day, objectives, appearances, event, customer) {
   return appearances % regular
 }
 
-export function createTraffic(viewer, publish) {
+export function createTraffic(
+  viewer,
+  publish,
+  { onPayment, takeStock, publishMarkers, publishGate } = {},
+) {
   const world = viewer[$scene]
   const scenery = world?.target.children.find((child) =>
     child.getObjectByName('Entry_barrier_gate'),
@@ -156,7 +186,46 @@ export function createTraffic(viewer, publish) {
   const shadowMaterial = softShadowMaterial()
   const shadowGeometry = new PlaneGeometry(3.1, 5.25)
   const cars = new Set()
+  const candidate = new OBB()
+  const heading = new Matrix4()
+  const position = new Vector3()
+  const direction = new Vector3()
+  const markerPosition = new Vector3()
   const bays = []
+  const fixtures = new Map()
+  const bayLights = new Map()
+  const lotLights = []
+  let nightLight = 0
+
+  scenery.traverse((object) => {
+    const bay = /^Wash_Bay_(\d+)$/.exec(object.name)
+    const wallLamp = /^(Rear|Side)_wall_lamp_diffuser/.exec(object.name)
+    const reception = object.name === 'Reception_and_stock_room'
+    if (!bay && !wallLamp && !reception) return
+
+    const light = new PointLight(0xffdfaa, 0, bay ? 19 : 27)
+    object.getWorldPosition(light.position)
+    traffic.worldToLocal(light.position)
+    if (bay) {
+      light.position.add(new Vector3(0.48, 3.5, 1.6))
+      bayLights.set(Number(bay[1]), light)
+    } else {
+      // Offset the emitters just inside the lot, ahead of the fixture housings.
+      if (reception) light.position.add(new Vector3(0, 4, 4))
+      else if (wallLamp?.[1] === 'Side') light.position.x += 0.45
+      else light.position.z += 0.45
+      lotLights.push(light)
+    }
+    light.visible = false
+    traffic.add(light)
+    object.traverse((fixture) => {
+      const materials = Array.isArray(fixture.material) ? fixture.material : [fixture.material]
+      for (const material of materials) {
+        if (material?.emissive && material.emissive.getHex() !== 0)
+          fixtures.set(material, material.emissiveIntensity)
+      }
+    })
+  })
   let status = emptyStats()
   let rules = { day: 1, objectives: [], event: '', cashier: false }
   let entryX = 0
@@ -176,49 +245,81 @@ export function createTraffic(viewer, publish) {
   let generation = 0
   let frame = 0
   let previous = 0
+  let markersVisible = false
+
+  function setNightLighting(level) {
+    nightLight = level
+    for (const [material, originalIntensity] of fixtures) {
+      material.emissiveIntensity = nightLight * Math.max(originalIntensity, 5)
+    }
+    for (const [number, light] of bayLights) {
+      light.visible = nightLight > 0 && bays.some((bay) => bay.number === number)
+      light.intensity = nightLight * 320
+    }
+    for (const light of lotLights) {
+      light.visible = nightLight > 0
+      light.intensity = nightLight * 235
+    }
+    world.queueRender()
+  }
+
+  function customerCount() {
+    const activeCustomers = [...cars].filter(
+      (car) => car.kind === 'customer' && car.phase !== 'exiting',
+    ).length
+    return activeCustomers + Number(customerLoading && !queue)
+  }
 
   function updateHud() {
     publish({
       ...status,
       highway: [...cars].filter((car) => car.kind === 'road').length,
-      waiting: [...cars].filter((car) => car.phase === 'queue' || car.phase === 'enter').length,
+      customers: customerCount(),
+      byService: { ...status.byService },
+      waiting: [...cars].filter((car) => ['queue', 'enter', 'request'].includes(car.phase)).length,
       washing: bays.filter((bay) => bay.car?.phase === 'wash').length,
-      paymentDue: payment?.phase === 'payment',
       byType: { ...status.byType },
       byBay: { ...status.byBay },
       byEvent: { ...status.byEvent },
     })
   }
 
-  function makeCar(model, index, kind) {
+  function makeCar({ frame, size }, index, kind) {
     const root = new Group()
     root.name = kind === 'road' ? 'Highway car' : 'Customer car'
-    const body = model.clone(true)
-    body.scale.setScalar(0.73)
+    const body = frame.clone(true)
+    // Keep wide and long models within the gate and bay approach.
+    const scale = Math.min(vehicleScale, 2.48 / size.x, 5.25 / size.z)
+    body.scale.setScalar(scale)
     root.add(body)
     const shade = new Mesh(shadowGeometry, shadowMaterial)
     shade.rotation.x = -Math.PI / 2
     shade.position.y = 0.013
-    shade.scale.setScalar(0.78)
+    shade.scale.setScalar(scale * 1.07)
     root.add(shade)
     const wheels = []
     body.traverse((obj) => {
       if (/^(Left|Right)_(front|rear)_wheel(?:\d+)?$/i.test(obj.name)) wheels.push(obj)
     })
-    traffic.add(root)
-    const car = {
+    return {
+      footprint: new OBB(
+        new Vector3(),
+        new Vector3((size.x * scale) / 2 + clearance, 1, (size.z * scale) / 2 + clearance),
+      ),
       root,
       wheels,
       kind,
       index,
       phase: '',
       timer: 0,
+      serviceWait: 0,
+      patience: 0,
+      service: null,
+      washElapsed: 0,
       motion: null,
       bay: null,
       event: '',
     }
-    cars.add(car)
-    return car
   }
 
   function remove(car) {
@@ -237,18 +338,56 @@ export function createTraffic(viewer, publish) {
       reverse,
       arrived,
     }
-    paintCar(car, 0)
   }
 
-  function paintCar(car, dt) {
+  function moveCar(car, distance) {
     const motion = car.motion
-    if (!motion) return
-    const progress = Math.min(1, motion.distance / motion.length)
-    car.root.position.copy(motion.curve.getPointAt(progress))
-    const direction = motion.curve.getTangentAt(progress)
-    car.root.rotation.y = Math.atan2(direction.x, direction.z) + (motion.reverse ? Math.PI : 0)
-    for (const wheel of car.wheels)
-      wheel.rotateX((dt * motion.speed * (motion.reverse ? -1 : 1)) / 0.24)
+    const progress = Math.min(1, distance / motion.length)
+    position.copy(motion.curve.getPointAt(progress))
+    motion.curve.getTangentAt(progress, direction)
+    const angle = Math.atan2(direction.x, direction.z) + (motion.reverse ? Math.PI : 0)
+    const mergeLimit = exitX + 8
+    if (car.phase === 'exiting' && !motion.merging && position.z >= 12.3) {
+      // Enter the highway only when there is room to complete the turn.
+      for (const other of cars) {
+        if (
+          other.kind === 'road' &&
+          other.root.position.z === washLaneZ &&
+          other.root.position.x > exitX - 10 &&
+          other.root.position.x < mergeLimit
+        )
+          return false
+      }
+      motion.merging = true
+    }
+    if (
+      car.kind === 'road' &&
+      crossing?.motion?.merging &&
+      position.z === washLaneZ &&
+      car.root.position.x >= mergeLimit &&
+      position.x < mergeLimit
+    )
+      return false
+    candidate.center.set(position.x, 0, position.z)
+    candidate.halfSize.copy(car.footprint.halfSize)
+    candidate.rotation.setFromMatrix4(heading.makeRotationY(angle))
+    for (const other of cars) {
+      if (other !== car && candidate.intersectsOBB(other.footprint)) return false
+    }
+    car.footprint.copy(candidate)
+    car.root.position.copy(position)
+    car.root.rotation.y = angle
+    const traveled = distance - motion.distance
+    for (const wheel of car.wheels) wheel.rotateX((traveled * (motion.reverse ? -1 : 1)) / 0.24)
+    motion.distance = distance
+    return true
+  }
+
+  function spawn(car) {
+    if (!moveCar(car, car.motion.distance)) return false
+    traffic.add(car.root)
+    cars.add(car)
+    return true
   }
 
   function roadCar(progress = 0) {
@@ -259,7 +398,7 @@ export function createTraffic(viewer, publish) {
       .then((model) => {
         if (!active || version !== generation) return
         const car = makeCar(model, index, 'road')
-        const lanes = [16.1, 20.05, 24.35, 28.25]
+        const lanes = [washLaneZ, 20.05, 24.35, 28.25]
         const lane = serial % lanes.length
         const direction = lane < 2 ? -1 : 1
         drive(
@@ -271,6 +410,7 @@ export function createTraffic(viewer, publish) {
           false,
           progress,
         )
+        spawn(car)
       })
       .catch(() => {})
   }
@@ -286,15 +426,22 @@ export function createTraffic(viewer, publish) {
         if (!active || version !== generation) return
         const car = makeCar(model, index, 'customer')
         car.event = event
-        queue = car
+        car.id = serial
+        const available = services.filter(
+          (service) =>
+            service.day <= rules.day &&
+            (!rules.supplies || rules.supplies.includes(service.supply)),
+        )
+        car.service = available[Math.floor(Math.random() * available.length)]
+        car.patience = 18 + Math.floor(Math.random() * 13)
         drive(
           car,
           [
-            point(entryX + 24, 16.1, -0.223),
-            point(entryX + 3.2, 16.1, -0.223),
+            point(entryX + 24, washLaneZ, -0.223),
+            point(entryX + 3.2, washLaneZ, -0.223),
             point(entryX, 14.1, -0.105),
             point(entryX, 11.7),
-            point(entryX, 8.8),
+            point(entryX, 10.5),
           ],
           4.4,
           'enter',
@@ -302,6 +449,7 @@ export function createTraffic(viewer, publish) {
             car.phase = 'queue'
           },
         )
+        if (spawn(car)) queue = car
       })
       .catch(() => {})
       .finally(() => {
@@ -316,20 +464,83 @@ export function createTraffic(viewer, publish) {
     car.bay = bay
     drive(
       car,
-      [car.root.position.clone(), point(entryX, 5.3), point(bay.x, 3.4), point(bay.x, bay.z)],
+      [car.root.position.clone(), point(entryX, 5.3), point(bay.x, 4.2), point(bay.x, bay.z)],
       3.2,
       'approaching bay',
       () => {
         crossing = null
-        car.phase = 'wash'
-        car.timer = 20
+        car.phase = 'request'
+        car.timer = car.patience
         updateHud()
       },
     )
   }
 
+  function applyService(id, attendant = -1) {
+    const car = bays.find((bay) => bay.car?.id === id)?.car
+    if (!car || car.phase !== 'request' || car.timer <= 0) return false
+    if (takeStock && !takeStock(car.service.supply)) return false
+    car.phase = 'wash'
+    car.attendant = attendant
+    car.timer = car.service.seconds
+    updateMarkers()
+    updateHud()
+    return true
+  }
+
+  function updateMarkers() {
+    if (!publishMarkers && !publishGate) return
+    const markers = []
+    const camera = world.getCamera()
+    if (publishGate) {
+      traffic.localToWorld(markerPosition.set(entryX, 2.4, 12.25)).project(camera)
+      const { x, y, z } = markerPosition
+      publishGate(
+        Math.abs(x) <= 1 && Math.abs(y) <= 1 && z >= -1 && z <= 1
+          ? { x: (x + 1) * 50, y: (1 - y) * 50 }
+          : null,
+      )
+    }
+    for (const car of [...bays.map((bay) => bay.car), payment]) {
+      if (!car || !['request', 'wash', 'payment'].includes(car.phase)) continue
+      car.root.localToWorld(markerPosition.set(0, 3, 0)).project(camera)
+      const { x, y, z } = markerPosition
+      if (Math.abs(x) > 1 || Math.abs(y) > 1 || z < -1 || z > 1) continue
+      const anchor = { id: car.id, x: (x + 1) * 50, y: (1 - y) * 50 }
+      if (car.phase === 'payment') {
+        markers.push({ ...anchor, kind: 'payment' })
+        continue
+      }
+      const running = car.phase === 'wash'
+      markers.push({
+        ...anchor,
+        kind: 'service',
+        name: car.service.name,
+        emoji: car.service.emoji,
+        supply: car.service.supply,
+        seconds: Math.ceil(car.timer),
+        fraction: car.timer / (running ? car.service.seconds : car.patience),
+        running,
+      })
+    }
+    if (markers.length || markersVisible) publishMarkers?.(markers)
+    markersVisible = markers.length > 0
+  }
+
+  function recordReview(score) {
+    status.reviewCount++
+    status.reviewScore += (score - status.reviewScore) / status.reviewCount
+  }
+
   function finishWash(car) {
     status.washed++
+    if (car.attendant >= 0) status.assistedServices++
+    const service = car.service.name
+    status.byService[service] = (status.byService[service] ?? 0) + 1
+    // The normal drive to the bay and a standard wash both have a grace period.
+    const waitScore = Math.max(0, 100 - Math.max(0, car.serviceWait - 16) * 4)
+    const washScore = Math.max(0, 100 - Math.max(0, car.washElapsed - car.service.seconds) * 5)
+    recordReview(waitScore * 0.7 + washScore * 0.3)
     const category = families[car.index]
     status.byType[category] = (status.byType[category] ?? 0) + 1
     status.byBay[car.bay.number] = (status.byBay[car.bay.number] ?? 0) + 1
@@ -338,9 +549,9 @@ export function createTraffic(viewer, publish) {
     updateHud()
   }
 
-  function toCashier(car) {
+  function toCashier(car, needsPayment = true) {
     crossing = car
-    payment = car
+    if (needsPayment) payment = car
     const bay = car.bay
     const turnX = bay.x - 1.25
     drive(
@@ -361,9 +572,13 @@ export function createTraffic(viewer, publish) {
           3.2,
           'reception',
           () => {
+            if (!needsPayment) {
+              leave(car)
+              return
+            }
             crossing = null
             car.phase = 'payment'
-            car.timer = 5
+            car.timer = rules.cashierSeconds ?? 5
             updateHud()
           },
         )
@@ -377,6 +592,8 @@ export function createTraffic(viewer, publish) {
     status.payments++
     if (rules.cashier) status.automatedPayments++
     payment.phase = 'paid'
+    onPayment?.()
+    updateMarkers()
     updateHud()
     return true
   }
@@ -390,9 +607,9 @@ export function createTraffic(viewer, publish) {
         point(exitX, 8.8),
         point(exitX, 11.4),
         point(exitX, 13.2, -0.105),
-        point(exitX - 1.8, 16.1, -0.223),
-        point(exitX - 22, 16.1, -0.223),
-        point(-76, 16.1, -0.223),
+        point(exitX - 1.8, washLaneZ, -0.223),
+        point(exitX - 22, washLaneZ, -0.223),
+        point(-76, washLaneZ, -0.223),
       ],
       4.3,
       'exiting',
@@ -426,21 +643,43 @@ export function createTraffic(viewer, publish) {
     frame = requestAnimationFrame(tick)
     const dt = Math.min(0.25, previous ? (now - previous) / 1000 : 0)
     previous = now
-    if (dt === 0) return
+    if (dt === 0 || document.hidden) return
 
     for (const car of cars) {
       car.root.userData.phase = car.phase
+      if (car.phase === 'enter' || car.phase === 'queue' || car.phase === 'approaching bay')
+        car.serviceWait += dt
       if (car.motion) {
         const motion = car.motion
-        motion.distance += motion.speed * dt
-        paintCar(car, dt)
-        if (car.phase === 'exiting' && car.root.position.z > 15.8 && crossing === car)
+        const target = Math.min(motion.length, motion.distance + motion.speed * dt)
+        while (motion.distance < target) {
+          const next = Math.min(target, motion.distance + maxTravelStep)
+          if (!moveCar(car, next)) break
+        }
+        if (car.phase === 'exiting' && car.root.position.x < exitX - 7 && crossing === car)
           crossing = null
         if (motion.distance >= motion.length) {
           car.motion = null
           motion.arrived()
         }
+      } else if (car.phase === 'request') {
+        car.serviceWait += Math.min(dt, car.timer)
+        car.timer = Math.max(0, car.timer - dt)
+        if (car.timer > 0 && rules.washerDelays?.length) {
+          const waited = car.patience - car.timer
+          const attendant = rules.washerDelays.findIndex(
+            (delay, index) =>
+              waited >= delay &&
+              !bays.some((bay) => bay.car?.phase === 'wash' && bay.car.attendant === index),
+          )
+          if (attendant >= 0) applyService(car.id, attendant)
+        }
+        if (car.timer === 0) {
+          car.phase = 'expired'
+          recordReview(0)
+        }
       } else if (car.phase === 'wash') {
+        car.washElapsed += Math.min(dt, car.timer)
         car.timer -= dt
         if (car.timer <= 0) finishWash(car)
       } else if (car.phase === 'payment' && rules.cashier) {
@@ -451,9 +690,11 @@ export function createTraffic(viewer, publish) {
 
     if (!crossing) {
       const complete = bays.find((bay) => bay.car?.phase === 'washed')
+      const expired = bays.find((bay) => bay.car?.phase === 'expired')
       const open = bays.find((bay) => !bay.car)
       if (payment?.phase === 'paid') leave(payment)
       else if (complete && !payment && queue?.phase !== 'enter') toCashier(complete.car)
+      else if (expired && !payment && queue?.phase !== 'enter') toCashier(expired.car, false)
       else if (queue?.phase === 'queue' && open) sendToBay(queue, open)
     }
 
@@ -462,11 +703,14 @@ export function createTraffic(viewer, publish) {
       roadCar()
       nextRoad = 2.8
     }
-    nextArrival -= dt
-    if (nextArrival <= 0 && !queue && !customerLoading && !crossing) {
-      arrive()
-      nextArrival = rules.event ? 3.2 : 5
+    if (rules.open !== false && !queue && !customerLoading && !crossing) {
+      nextArrival -= dt
+      if (nextArrival <= 0) {
+        arrive()
+        nextArrival = rules.event ? 1.5 + Math.random() * 3.5 : 2.5 + Math.random() * 6
+      }
     }
+    updateMarkers()
     swingGates(dt)
     meter += dt
     if (meter > 0.4) {
@@ -479,7 +723,10 @@ export function createTraffic(viewer, publish) {
   function configure(options) {
     const dayChanged = options.day !== rules.day
     rules = { ...options, event: events[options.event]?.day <= options.day ? options.event : '' }
-    if (!dayChanged && bays.length) return
+    if (!dayChanged && bays.length) {
+      syncBuildings(options.buildings)
+      return
+    }
     generation++
     for (const car of cars) remove(car)
     queue = payment = crossing = null
@@ -494,26 +741,48 @@ export function createTraffic(viewer, publish) {
     cashierZ = 3.95
     bays.length = 0
     const unlocked = options.day >= 51 ? 4 : options.day >= 31 ? 3 : options.day >= 16 ? 2 : 1
-    for (let i = 0; i < unlocked; i++) {
-      const node = scenery.getObjectByName('Wash_Bay_' + (i + 1))
-      if (node)
-        bays.push({ number: i + 1, x: node.position.x + 0.48, z: node.position.z + 0.5, car: null })
-    }
+    const layout =
+      options.buildings ??
+      Array.from({ length: unlocked }, (_, i) => ({
+        node: 'Wash_Bay_' + (i + 1),
+        bay: i + 1,
+        installed: true,
+      }))
+    syncBuildings(layout)
     nextRoad = 3
-    nextArrival = 0.6
+    nextArrival = 0.6 + Math.random() * 1.8
     for (const progress of [0.41, 0.52, 0.46, 0.57, 0.55, 0.38]) roadCar(progress)
     updateHud()
+  }
+
+  function syncBuildings(buildings) {
+    if (!buildings) return
+    for (const { node: name, bay, installed } of buildings) {
+      const node = scenery.getObjectByName(name)
+      if (!node) continue
+      node.visible = installed
+      if (bay && installed && !bays.some((item) => item.number === bay)) {
+        bays.push({ number: bay, x: node.position.x + 0.48, z: node.position.z + 0.5, car: null })
+      }
+    }
+    setNightLighting(nightLight)
   }
 
   frame = requestAnimationFrame(tick)
   return {
     configure,
     collect,
+    customerCount,
+    applyService,
+    setNightLighting,
     dispose() {
       active = false
       cancelAnimationFrame(frame)
       if (entryArm) entryArm.rotation.z = entryBase
       if (exitArm) exitArm.rotation.z = exitBase
+      for (const [material, intensity] of fixtures) material.emissiveIntensity = intensity
+      publishMarkers?.([])
+      publishGate?.(null)
       world.target.remove(traffic)
       shadowMaterial.map.dispose()
       shadowMaterial.dispose()

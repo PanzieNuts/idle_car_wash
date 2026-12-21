@@ -13,9 +13,9 @@
       :max-camera-orbit="yaw + 'deg ' + maxPitch + 'deg ' + overviewDistance + 'm'"
       animation-name="Facility unlock preview"
       interpolation-decay="22"
-      shadow-intensity="0.7"
+      :shadow-intensity="0.25 + daylight * 0.45"
       :tone-mapping="colorMode === 'vibrant' ? 'aces' : 'agx'"
-      :exposure="colorMode === 'vibrant' ? 0.94 : 0.86"
+      :exposure="(colorMode === 'vibrant' ? 0.94 : 0.86) * (0.63 + daylight * 0.37)"
       interaction-prompt="none"
       touch-action="none"
       tabindex="0"
@@ -32,25 +32,92 @@
       @keydown="key"
     ></model-viewer>
 
+    <div class="night-tint" :style="{ opacity: (1 - daylight) * 0.23 }" aria-hidden="true"></div>
+
+    <div class="service-markers">
+      <button
+        v-if="gatePosition"
+        type="button"
+        class="gate-sign"
+        :class="{ closed: !shopOpen }"
+        :style="{ left: gatePosition.x + '%', top: gatePosition.y + '%' }"
+        :aria-pressed="shopOpen"
+        :aria-label="shopOpen ? 'Close the car wash' : 'Open the car wash'"
+        @click="shopOpen = !shopOpen"
+      >
+        <i class="pi" :class="shopOpen ? 'pi-lock-open' : 'pi-lock'" aria-hidden="true"></i>
+        {{ shopOpen ? 'Open' : 'Closed' }}
+      </button>
+      <div
+        v-for="marker in serviceMarkers"
+        :key="marker.id"
+        class="service-marker"
+        :class="{ 'service-running': marker.kind === 'service' && marker.running }"
+        :style="{
+          left: marker.x + '%',
+          top: marker.y + '%',
+          '--service-progress': marker.kind === 'service' ? marker.fraction * 100 + '%' : undefined,
+        }"
+      >
+        <button
+          v-if="marker.kind === 'payment'"
+          class="payment-coin"
+          type="button"
+          :aria-label="'Collect ' + coinsPerPayment + ' coins'"
+          :title="'Collect ' + coinsPerPayment + ' coins'"
+          @click="traffic?.collect()"
+        >
+          <span aria-hidden="true">$</span>
+        </button>
+        <template v-else>
+          <button
+            v-if="!marker.running"
+            class="service-ring"
+            type="button"
+            :disabled="(rackUnits[marker.supply] ?? rackCapacity) === 0"
+            :aria-label="'Start ' + marker.name"
+            @click="traffic?.applyService(marker.id)"
+          >
+            <span aria-hidden="true">{{ marker.emoji }}</span>
+          </button>
+          <span v-else class="service-ring" aria-hidden="true"
+            ><span>{{ marker.emoji }}</span></span
+          >
+          <span class="service-label">
+            {{ marker.name }} · {{ marker.seconds }}s
+            <template v-if="!marker.running && rackUnits[marker.supply] === 0">
+              · Out of stock</template
+            >
+          </span>
+        </template>
+      </div>
+    </div>
+
     <CarWashHud
-      v-model:day="day"
+      :day="day"
+      :preview-mode="previewMode"
+      @skip-day="skipDay"
+      :staff="staff"
+      :payroll="payroll"
+      :restocked-units="restockedToday"
+      :customers-on-site="trafficStats?.customers ?? 0"
+      @hire="hire"
+      @next-day="startNextDay"
+      :game-time="gameTime"
+      :is-night="isNight"
       v-model:color-mode="colorMode"
-      v-model:traffic-event="trafficEvent"
-      v-model:cashier="cashier"
       :traffic="trafficStats"
-      @collect-payment="traffic?.collect()"
+      :coins="coins"
+      :buildings="buildings"
+      @buy-build="buyBuild"
+      :stocks="stocks"
+      @restock="startRestock"
+      :mechanical-bolts="mechanicalBolts"
       @reset-camera="resetView"
+      @sign-out="signOut"
     />
 
-    <div v-if="status === 'ready'" class="camera-tools" aria-label="Camera controls">
-      <button type="button" aria-label="Zoom out" @click="zoom(1.19)">−</button>
-      <button type="button" aria-label="Zoom in" @click="zoom(1 / 1.19)">+</button>
-      <button type="button" :aria-pressed="pitch > defaultPitch" @click="toggleTilt">
-        Front tilt
-      </button>
-      <button type="button" @click="resetView">Reset view</button>
-    </div>
-    <p v-else class="scene-status" role="status">
+    <p v-if="status !== 'ready'" class="scene-status" role="status">
       {{ status === 'error' ? 'The car wash layout could not load.' : 'Loading the car wash…' }}
     </p>
   </main>
@@ -58,26 +125,261 @@
 
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
+import { useRouter } from 'vue-router'
+import { TOKEN_KEY } from '@/shared/constant'
+import { authService } from '@/modules/auth/auth.service'
 import type { ModelViewerElement } from '@/shared/configuration/model-viewer'
 import '@/shared/configuration/model-viewer'
 import posterUrl from '@/assets/car-wash-lot-poster.jpg?url'
 import expandedLot from '@/assets/Car Wash Lot.glb?url'
 import starterLot from '@/assets/Car Wash Starter Lot.glb?url'
 import CarWashHud from './CarWashHud.vue'
-import { progression } from './progression'
-import { createTraffic, type Traffic, type TrafficEvent, type TrafficStats } from './traffic.js'
+import { progression, supplyRacks, washBays, type BuildItem, type RackStock } from './progression'
+import { staffProfile, staffRoles, type Employee } from './staff'
+import { createTraffic, type CarMarker, type Traffic, type TrafficStats } from './traffic.js'
+
+const router = useRouter()
+
+async function signOut() {
+  try {
+    await authService.logout()
+  } catch {
+    // A local sign-out still works when the server is unavailable.
+  } finally {
+    sessionStorage.removeItem(TOKEN_KEY)
+    await router.replace({ name: 'login' })
+  }
+}
 
 const viewer = ref<ModelViewerElement | null>(null)
 const status = ref<'loading' | 'ready' | 'error'>('loading')
+const minutesPerDay = 24 * 60
+const openingMinute = 8 * 60
+const gameMinutesPerSecond = 6
 const day = ref(1)
+const previewMode = ref(false)
+const gameMinute = ref(openingMinute)
+const shopOpen = ref(true)
+const gatePosition = ref<{ x: number; y: number } | null>(null)
+const gameTime = computed(() => {
+  const minute = Math.floor(gameMinute.value)
+  const hours = String(Math.floor(minute / 60)).padStart(2, '0')
+  return hours + ':' + String(minute % 60).padStart(2, '0')
+})
+const isNight = computed(() => gameMinute.value < 6 * 60 || gameMinute.value >= 19 * 60)
+const daylight = computed(() => {
+  const sunrise = (gameMinute.value - 5 * 60) / (2 * 60)
+  const sunset = (20 * 60 - gameMinute.value) / (2 * 60)
+  return Math.max(0, Math.min(1, sunrise, sunset))
+})
+let gameClock: number | undefined
+let lastClockTick = 0
+
+function advanceClock() {
+  const now = performance.now()
+  const elapsed = Math.min((now - lastClockTick) / 1000, 0.5)
+  lastClockTick = now
+  if (status.value !== 'ready' || document.hidden) return
+  advanceRestocks(elapsed)
+  gameMinute.value = Math.min(minutesPerDay - 1, gameMinute.value + elapsed * gameMinutesPerSecond)
+}
+
+function resetClockTick() {
+  lastClockTick = performance.now()
+}
 // Switch sites on the first construction-preview day so Bay 2 has room for its footprint.
 const starter = computed(() => day.value < 15)
 const activeLot = computed(() => (starter.value ? starterLot : expandedLot))
 const colorMode = ref<'vibrant' | 'soft'>('vibrant')
-const trafficEvent = ref<TrafficEvent>('')
-const cashier = ref(false)
 const trafficStats = ref<TrafficStats | null>(null)
+const buildCatalog = [...washBays, ...supplyRacks]
+const purchasedBuildings = ref<string[]>([])
+const buildings = computed<BuildItem[]>(() =>
+  buildCatalog.map((item) => ({
+    ...item,
+    owned: item.price === 0 || purchasedBuildings.value.includes(item.id),
+  })),
+)
+const rackCapacity = 10
+const restockDuration = 10
+const restockedToday = ref(0)
+const stockStorageKey = 'idle-car-wash-stock'
+const rackUnits = ref<Record<string, number>>({})
+const restocks = ref<Record<string, number>>({})
+try {
+  const saved: unknown = JSON.parse(localStorage.getItem(stockStorageKey) ?? '{}')
+  if (saved && typeof saved === 'object') {
+    for (const { label } of supplyRacks) {
+      const amount = (saved as Record<string, unknown>)[label]
+      if (
+        typeof amount === 'number' &&
+        Number.isInteger(amount) &&
+        amount >= 0 &&
+        amount <= rackCapacity
+      )
+        rackUnits.value[label] = amount
+    }
+  }
+} catch {
+  // Start with stocked racks if browser storage is unavailable.
+}
+watch(
+  rackUnits,
+  (value) => {
+    if (previewMode.value) return
+    try {
+      localStorage.setItem(stockStorageKey, JSON.stringify(value))
+    } catch {
+      // Keep the current inventory in memory.
+    }
+  },
+  { deep: true },
+)
+
+const stocks = computed<RackStock[]>(() =>
+  supplyRacks.map((rack) => ({
+    ...rack,
+    owned: rack.price === 0 || purchasedBuildings.value.includes(rack.id),
+    units: rackUnits.value[rack.label] ?? rackCapacity,
+    capacity: rackCapacity,
+    restockSeconds: Math.ceil(restocks.value[rack.label] ?? 0),
+  })),
+)
+
+function startRestock(label: string, duration = restockDuration) {
+  const rack = stocks.value.find((item) => item.label === label)
+  if (!rack?.owned || day.value < rack.day || rack.restockSeconds || rack.units >= rack.capacity)
+    return
+  restocks.value[label] = duration
+}
+
+function advanceRestocks(elapsed: number) {
+  const assistant = staff.value.find((employee) => employee.role === 'stock')
+  if (assistant) {
+    for (const rack of stocks.value) {
+      if (rack.units === 0) startRestock(rack.label, staffProfile(assistant).seconds)
+    }
+  }
+  for (const [label, seconds] of Object.entries(restocks.value)) {
+    if (seconds > elapsed) restocks.value[label] = seconds - elapsed
+    else {
+      restockedToday.value += rackCapacity - (rackUnits.value[label] ?? rackCapacity)
+      rackUnits.value[label] = rackCapacity
+      delete restocks.value[label]
+    }
+  }
+}
+
+function takeStock(label: string) {
+  const rack = stocks.value.find((item) => item.label === label)
+  if (!rack?.owned || day.value < rack.day) return false
+  const units = rack.units
+  if (units === 0) return false
+  rackUnits.value[label] = units - 1
+  return true
+}
+
+const coinsPerPayment = 100
+const gameStorageKey = 'idle-car-wash-business'
+const mechanicalBolts = 0
+const coins = ref(0)
+const staff = ref<Employee[]>([])
+const payroll = computed(() => staff.value.reduce((total, employee) => total + employee.salary, 0))
+try {
+  const saved = JSON.parse(localStorage.getItem(gameStorageKey) ?? 'null')
+  const savedCoins = saved?.coins ?? Number(localStorage.getItem('idle-car-wash-coins'))
+  if (Number.isSafeInteger(savedCoins) && savedCoins >= 0) coins.value = savedCoins
+  if (Number.isInteger(saved?.day) && saved.day >= 1 && saved.day <= progression.length)
+    day.value = saved.day
+  if (Array.isArray(saved?.buildings)) {
+    purchasedBuildings.value = buildCatalog
+      .filter((item) => item.price > 0 && saved.buildings.includes(item.id))
+      .map((item) => item.id)
+  }
+  if (Array.isArray(saved?.staff)) {
+    for (const employee of saved.staff) {
+      if (
+        employee &&
+        typeof employee.name === 'string' &&
+        Number.isSafeInteger(employee.salary) &&
+        employee.salary > 0 &&
+        staffRoles.some((role) => role.id === employee.role && role.day <= day.value) &&
+        !staff.value.some((member) => member.role === employee.role)
+      )
+        staff.value.push(employee)
+    }
+  }
+} catch {
+  // The business still works for this visit when browser storage is unavailable.
+}
+
+function saveBusiness() {
+  if (previewMode.value) return
+  try {
+    localStorage.setItem(
+      gameStorageKey,
+      JSON.stringify({
+        coins: coins.value,
+        day: day.value,
+        staff: staff.value,
+        buildings: purchasedBuildings.value,
+      }),
+    )
+  } catch {
+    // Keep the current business state in memory.
+  }
+}
+
+function buyBuild(id: string) {
+  const item = buildings.value.find((building) => building.id === id)
+  if (!item || item.owned || day.value < item.day || coins.value < item.price) return
+  coins.value -= item.price
+  purchasedBuildings.value = [...purchasedBuildings.value, id]
+  saveBusiness()
+}
+
+function creditPayment() {
+  coins.value += coinsPerPayment
+  saveBusiness()
+}
+
+function hire(employee: Employee) {
+  const role = staffRoles.find((item) => item.id === employee.role)
+  if (!role || role.day > day.value || staff.value.some((member) => member.role === role.id)) return
+  if (coins.value < payroll.value + employee.salary) return
+  staff.value.push(employee)
+  saveBusiness()
+}
+
+function skipDay(offset: -1 | 1) {
+  const nextDay = Math.min(progression.length, Math.max(1, day.value + offset))
+  if (nextDay === day.value) return
+  if (!previewMode.value) {
+    previewMode.value = true
+    coins.value = Math.max(coins.value, 1500)
+  }
+  day.value = nextDay
+  gameMinute.value = openingMinute
+  restockedToday.value = 0
+  shopOpen.value = false
+}
+
+function startNextDay(currentDay: number) {
+  if (currentDay !== day.value || day.value >= progression.length || coins.value < payroll.value)
+    return
+  if (traffic?.customerCount()) {
+    shopOpen.value = false
+    return
+  }
+  coins.value -= payroll.value
+  day.value++
+  gameMinute.value = openingMinute
+  restockedToday.value = 0
+  shopOpen.value = true
+  saveBusiness()
+}
 let traffic: Traffic | null = null
+const serviceMarkers = ref<CarMarker[]>([])
 
 const yaw = 35
 const minPitch = 45
@@ -119,11 +421,26 @@ function showDay() {
 function configureTraffic() {
   const schedule = progression[day.value - 1]
   if (!schedule) return
+  const cashier = staff.value.find((employee) => employee.role === 'cashier')
   traffic?.configure({
     day: day.value,
     objectives: schedule.objectives,
-    event: trafficEvent.value,
-    cashier: cashier.value && day.value >= 28,
+    event: '',
+    cashier: Boolean(cashier),
+    cashierSeconds: cashier ? staffProfile(cashier).seconds : undefined,
+    washerDelays: staff.value
+      .filter((employee) => employee.role.startsWith('wash'))
+      .map((employee) => staffProfile(employee).seconds)
+      .sort((a, b) => a - b),
+    open: shopOpen.value,
+    buildings: buildings.value.map((item) => ({
+      node: item.node,
+      bay: item.bay,
+      installed: day.value >= item.day && item.owned,
+    })),
+    supplies: stocks.value
+      .filter((rack) => rack.owned && day.value >= rack.day)
+      .map((rack) => rack.label),
   })
 }
 
@@ -131,10 +448,24 @@ function ready() {
   showDay()
   traffic?.dispose()
   if (viewer.value)
-    traffic = createTraffic(viewer.value, (stats) => {
-      trafficStats.value = stats
-    })
+    traffic = createTraffic(
+      viewer.value,
+      (stats) => {
+        trafficStats.value = stats
+      },
+      {
+        onPayment: creditPayment,
+        takeStock,
+        publishGate: (position) => {
+          gatePosition.value = position
+        },
+        publishMarkers: (markers) => {
+          serviceMarkers.value = markers
+        },
+      },
+    )
   configureTraffic()
+  traffic?.setNightLighting(1 - daylight.value)
   status.value = 'ready'
 }
 
@@ -174,10 +505,6 @@ function move(horizontal: number, vertical = 0) {
 
 function tilt(change: number) {
   pitch.value = clamp(pitch.value + change, minPitch, maxPitch)
-}
-
-function toggleTilt() {
-  pitch.value = pitch.value > defaultPitch ? defaultPitch : maxPitch
 }
 
 function pointerDown(event: PointerEvent) {
@@ -265,8 +592,9 @@ function resetView() {
   radius.value = overviewDistance.value
 }
 
-watch([day, trafficEvent, cashier], configureTraffic)
+watch([day, shopOpen, () => staff.value.length, purchasedBuildings], configureTraffic)
 watch(day, showDay)
+watch(daylight, (level) => traffic?.setNightLighting(1 - level))
 watch(activeLot, () => {
   traffic?.dispose()
   traffic = null
@@ -290,8 +618,13 @@ onMounted(() => {
     depthPan.value = constrainDepth(depthPan.value)
   })
   resizeObserver.observe(viewer.value)
+  resetClockTick()
+  document.addEventListener('visibilitychange', resetClockTick)
+  gameClock = window.setInterval(advanceClock, 200)
 })
 onUnmounted(() => {
+  if (gameClock !== undefined) window.clearInterval(gameClock)
+  document.removeEventListener('visibilitychange', resetClockTick)
   resizeObserver?.disconnect()
   traffic?.dispose()
 })
@@ -321,6 +654,113 @@ onUnmounted(() => {
   --poster-color: transparent;
 }
 
+.service-markers {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+
+.service-marker {
+  --ring-color: #ffc84c;
+  position: absolute;
+  display: grid;
+  justify-items: center;
+  gap: 3px;
+  transform: translate(-50%, -100%);
+  white-space: nowrap;
+}
+.gate-sign {
+  position: absolute;
+  transform: translate(-50%, -100%);
+  padding: 4px 9px;
+  color: #fff;
+  background: #117645;
+  border: 2px solid #c7fde0;
+  border-radius: 7px;
+  box-shadow: 0 3px #16375299;
+  font-size: 11px;
+  font-weight: 900;
+  cursor: pointer;
+  pointer-events: auto;
+  white-space: nowrap;
+}
+.gate-sign.closed {
+  background: #ad2940;
+  border-color: #ffc9d4;
+}
+.service-marker.service-running {
+  --ring-color: #50dc8a;
+}
+.service-ring {
+  display: grid;
+  width: 44px;
+  height: 44px;
+  padding: 4px;
+  place-items: center;
+  background: conic-gradient(var(--ring-color) var(--service-progress), #203c61 0);
+  border: 2px solid #d5f0ff;
+  border-radius: 50%;
+  box-shadow: 0 3px 8px #0d2549a8;
+}
+button.service-ring:enabled {
+  cursor: pointer;
+  pointer-events: auto;
+}
+button.service-ring:enabled:hover {
+  filter: brightness(1.2);
+}
+.service-ring > span {
+  display: grid;
+  width: 100%;
+  height: 100%;
+  place-items: center;
+  background: #f0faff;
+  border-radius: 50%;
+  font-size: 18px;
+}
+.payment-coin {
+  display: grid;
+  place-items: center;
+  width: 43px;
+  height: 43px;
+  color: #754203;
+  background: linear-gradient(#fff48b, #ffc043 65%, #f49213);
+  border: 3px solid #ffe378;
+  border-radius: 50%;
+  box-shadow:
+    0 3px #ab6211,
+    0 4px 9px #102b58aa;
+  cursor: pointer;
+  pointer-events: auto;
+}
+.payment-coin:hover {
+  filter: brightness(1.15);
+}
+.payment-coin span {
+  display: grid;
+  width: 29px;
+  height: 29px;
+  place-items: center;
+  border: 2px solid #d98a24;
+  border-radius: 50%;
+  font-size: 20px;
+  font-weight: 950;
+}
+.service-label {
+  padding: 1px 6px;
+  color: #f4fbff;
+  background: #193b63;
+  border-radius: 9px;
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+}
+.night-tint {
+  position: absolute;
+  inset: 0;
+  background: #101a43;
+  pointer-events: none;
+}
+
 .wash-viewer.dragging {
   cursor: grabbing;
 }
@@ -335,7 +775,6 @@ select:focus-visible {
   filter: saturate(1.14) contrast(1.045);
 }
 
-.camera-tools,
 .scene-status {
   position: absolute;
   color: #f3fbff;
@@ -345,38 +784,10 @@ select:focus-visible {
   box-shadow:
     0 3px 0 #0d243eaa,
     0 4px 10px #0b223b44;
-}
 
-.camera-tools button {
-  padding: 8px 12px;
-  cursor: pointer;
-}
-
-.camera-tools {
-  display: flex;
-  bottom: max(14px, env(safe-area-inset-bottom));
-  left: 14px;
-}
-.camera-tools button + button {
-  border-left: 1px solid #ffffff2d;
-}
-.camera-tools button:hover {
-  background: #ffffff15;
-}
-.scene-status {
   top: 50%;
   left: 50%;
   transform: translate(-50%, -50%);
   padding: 10px 14px;
-}
-@media (max-width: 760px) {
-  .camera-tools {
-    bottom: 84px;
-    left: auto;
-    right: 9px;
-  }
-  .camera-tools button {
-    padding: 6px 9px;
-  }
 }
 </style>

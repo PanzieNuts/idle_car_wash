@@ -5,19 +5,17 @@ namespace App\Http\Controllers\Auth;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\Auth\RegisterRequest;
 use App\Models\User;
-use Illuminate\Http\Request;
+use Illuminate\Http\JsonResponse;
 
 class RegisterController extends Controller
 {
-    public function register(RegisterRequest $request)
+    public function register(RegisterRequest $request): JsonResponse
     {
-        $user = $request->validated();
-
-        User::create($user);
+        $user = User::create($request->validated());
 
         return response()->json([
-            'message' => 'User created successfully',
-            'user' => $user
-        ]);
+            'token' => $user->createToken('web')->plainTextToken,
+            'user' => $user,
+        ], 201);
     }
 }

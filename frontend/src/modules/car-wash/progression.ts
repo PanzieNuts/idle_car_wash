@@ -46,3 +46,50 @@ export const rules = {
       .split('DIFFICULTY AND COMPLETION TIME')[0]!,
   ),
 }
+
+export const washBays = [
+  { id: 'bay-1', label: 'Wash Bay 1', day: 1, price: 0, bay: 1, node: 'Wash_Bay_1' },
+  { id: 'bay-2', label: 'Wash Bay 2', day: 16, price: 2500, bay: 2, node: 'Wash_Bay_2' },
+  { id: 'bay-3', label: 'Wash Bay 3', day: 31, price: 6000, bay: 3, node: 'Wash_Bay_3' },
+  { id: 'bay-4', label: 'Wash Bay 4', day: 51, price: 12000, bay: 4, node: 'Wash_Bay_4' },
+]
+
+export const supplyRacks = [
+  { id: 'shampoo', label: 'Car shampoo', day: 1, price: 0, node: 'Shampoo_rack' },
+  { id: 'wax', label: 'Car wax', day: 7, price: 600, node: 'Wax_rack' },
+  { id: 'engine-oil', label: 'Engine oil', day: 20, price: 1000, node: 'Engine_oil_rack' },
+  { id: 'detailing', label: 'Detailing supplies', day: 26, price: 1300, node: 'Detailing_rack' },
+  { id: 'tire-shine', label: 'Tire shine', day: 35, price: 1500, node: 'Tire_shine_rack' },
+  { id: 'glass-cleaner', label: 'Glass cleaner', day: 40, price: 1700, node: 'Glass_cleaner_rack' },
+  {
+    id: 'interior-cleaner',
+    label: 'Interior cleaner',
+    day: 46,
+    price: 1900,
+    node: 'Interior_cleaner_rack',
+  },
+  { id: 'brake-fluid', label: 'Brake fluid', day: 54, price: 2200, node: 'Brake_fluid_rack' },
+  { id: 'wheel-cleaner', label: 'Wheel cleaner', day: 56, price: 2400, node: 'Wheel_cleaner_rack' },
+  { id: 'coolant', label: 'Coolant', day: 58, price: 2600, node: 'Coolant_rack' },
+  { id: 'microfiber', label: 'Microfiber towels', day: 61, price: 2800, node: 'Microfiber_rack' },
+  { id: 'degreaser', label: 'Degreaser', day: 63, price: 3000, node: 'Degreaser_rack' },
+]
+
+export interface BuildItem {
+  id: string
+  label: string
+  day: number
+  price: number
+  node: string
+  bay?: number
+  owned: boolean
+}
+
+export interface RackStock {
+  owned: boolean
+  label: string
+  day: number
+  units: number
+  capacity: number
+  restockSeconds: number
+}
