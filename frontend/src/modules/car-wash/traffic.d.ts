@@ -1,6 +1,7 @@
 import type { ModelViewerElement } from '@/shared/configuration/model-viewer'
+import type { LotPlot } from './progression'
 
-export type TrafficEvent = '' | 'rush' | 'rain' | 'club' | 'vip' | 'convention'
+import type { TrafficEvent } from './events'
 export interface TrafficStats {
   highway: number
   customers: number
@@ -16,6 +17,9 @@ export interface TrafficStats {
   byType: Record<string, number>
   byBay: Record<number, number>
   byEvent: Record<string, number>
+  eventActivations: Partial<Record<TrafficEvent, number>>
+  activeEvent: TrafficEvent | ''
+  eventArrivalsLeft: number
 }
 interface CarMarkerAnchor {
   id: number
@@ -24,6 +28,7 @@ interface CarMarkerAnchor {
 }
 interface ServiceMarker extends CarMarkerAnchor {
   kind: 'service'
+  vehicle?: string
   name: string
   emoji: string
   supply: string
@@ -31,20 +36,25 @@ interface ServiceMarker extends CarMarkerAnchor {
   fraction: number
   running: boolean
 }
-export type CarMarker = ServiceMarker | (CarMarkerAnchor & { kind: 'payment' })
+export type CarMarker =
+  | ServiceMarker
+  | (CarMarkerAnchor & { kind: 'payment' })
+  | (CarMarkerAnchor & { kind: 'event'; vehicle: string })
 export interface Traffic {
   applyService(id: number): boolean
   configure(options: {
     day: number
     objectives: string[]
-    event: TrafficEvent
     cashier: boolean
     washerDelays?: number[]
     cashierSeconds?: number
     open?: boolean
     buildings?: { node: string; bay?: number; installed: boolean }[]
+    plotPreviews?: (LotPlot & { x: number; next: boolean })[]
+    resumeStats?: TrafficStats
     supplies?: string[]
   }): void
+  startEvent(id: TrafficEvent): boolean
   collect(): boolean
   customerCount(): number
   setNightLighting(level: number): void
@@ -54,6 +64,7 @@ export function createTraffic(
   viewer: ModelViewerElement,
   publish: (stats: TrafficStats) => void,
   options?: {
+    lotStage?: number
     onPayment?: () => void
     takeStock?: (label: string) => boolean
     publishMarkers?: (markers: CarMarker[]) => void

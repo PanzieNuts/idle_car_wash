@@ -3,7 +3,7 @@
     <model-viewer
       ref="viewer"
       :src="activeLot"
-      :poster="starter ? undefined : posterUrl"
+      :poster="lotStage === lotExpansions.length ? posterUrl : undefined"
       class="wash-viewer"
       :class="{ dragging, 'vibrant-colors': colorMode === 'vibrant' }"
       :camera-orbit="orbit"
@@ -13,7 +13,7 @@
       :max-camera-orbit="yaw + 'deg ' + maxPitch + 'deg ' + overviewDistance + 'm'"
       animation-name="Facility unlock preview"
       interpolation-decay="22"
-      :shadow-intensity="0.25 + daylight * 0.45"
+      :shadow-intensity="shadows ? 0.25 + daylight * 0.45 : 0"
       :tone-mapping="colorMode === 'vibrant' ? 'aces' : 'agx'"
       :exposure="(colorMode === 'vibrant' ? 0.94 : 0.86) * (0.63 + daylight * 0.37)"
       interaction-prompt="none"
@@ -67,9 +67,13 @@
           :title="'Collect ' + coinsPerPayment + ' coins'"
           @click="traffic?.collect()"
         >
-          <span aria-hidden="true">$</span>
+          <CoinIcon />
         </button>
+        <span v-else-if="marker.kind === 'event'" class="service-label event-vehicle">
+          {{ marker.vehicle }}
+        </span>
         <template v-else>
+          <span v-if="marker.vehicle" class="service-label event-vehicle">{{ marker.vehicle }}</span>
           <button
             v-if="!marker.running"
             class="service-ring"
@@ -105,14 +109,32 @@
       @next-day="startNextDay"
       :game-time="gameTime"
       :is-night="isNight"
-      v-model:color-mode="colorMode"
+      @settings="settingsOpen = true"
+      :reward-tool="rewardTool"
+      @rewards="rewardsOpen = true"
       :traffic="trafficStats"
+      :can-host-event="shopOpen && status === 'ready'"
+      @host-event="hostEvent"
       :coins="coins"
       :buildings="buildings"
       @buy-build="buyBuild"
+      @view-plot="viewPlot"
       :stocks="stocks"
       @restock="startRestock"
       :mechanical-bolts="mechanicalBolts"
+    />
+    <RewardsPanel
+      v-if="rewardsOpen && rewardTool"
+      :mode="rewardTool"
+      @close="rewardsOpen = false"
+    />
+    <GameSettings
+      v-if="settingsOpen"
+      v-model:color-mode="colorMode"
+      v-model:pan-speed="panSpeed"
+      v-model:zoom-speed="zoomSpeed"
+      v-model:shadows="shadows"
+      @close="settingsOpen = false"
       @reset-camera="resetView"
       @sign-out="signOut"
     />
@@ -127,18 +149,42 @@
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import { TOKEN_KEY } from '@/shared/constant'
-import { authService } from '@/modules/auth/auth.service'
+import { authenticatedUser, authService } from '@/modules/auth/auth.service'
+import { ADMIN_ROLE, PLAYER_ROLE } from '@/modules/auth/auth.type'
 import type { ModelViewerElement } from '@/shared/configuration/model-viewer'
 import '@/shared/configuration/model-viewer'
 import posterUrl from '@/assets/car-wash-lot-poster.jpg?url'
 import expandedLot from '@/assets/Car Wash Lot.glb?url'
 import starterLot from '@/assets/Car Wash Starter Lot.glb?url'
+import GameSettings from './GameSettings.vue'
+import RewardsPanel from './RewardsPanel.vue'
+import { businessStorageFor } from './business-storage'
+import { rewardsService } from './rewards.service'
 import CarWashHud from './CarWashHud.vue'
-import { progression, supplyRacks, washBays, type BuildItem, type RackStock } from './progression'
+import CoinIcon from './CoinIcon.vue'
+import {
+  buildLockReason,
+  lotCenterZ,
+  lotExpansions,
+  lotPlotBounds,
+  lotWidth,
+  progression,
+  supplyRacks,
+  washBays,
+  type BuildItem,
+  type LotPlot,
+  type RackStock,
+} from './progression'
 import { staffProfile, staffRoles, type Employee } from './staff'
 import { createTraffic, type CarMarker, type Traffic, type TrafficStats } from './traffic.js'
+import { events, type TrafficEvent } from './events'
 
 const router = useRouter()
+const account = authenticatedUser.value
+const rewardTool =
+  account?.role === ADMIN_ROLE ? 'admin' : account?.role === PLAYER_ROLE ? 'player' : undefined
+const rewardsOpen = ref(false)
+const businessStorage = businessStorageFor(account?.id)
 
 async function signOut() {
   try {
@@ -146,6 +192,7 @@ async function signOut() {
   } catch {
     // A local sign-out still works when the server is unavailable.
   } finally {
+    authenticatedUser.value = null
     sessionStorage.removeItem(TOKEN_KEY)
     await router.replace({ name: 'login' })
   }
@@ -187,13 +234,26 @@ function advanceClock() {
 function resetClockTick() {
   lastClockTick = performance.now()
 }
-// Switch sites on the first construction-preview day so Bay 2 has room for its footprint.
-const starter = computed(() => day.value < 15)
-const activeLot = computed(() => (starter.value ? starterLot : expandedLot))
+const settingsOpen = ref(false)
+const panSpeed = ref(100)
+const zoomSpeed = ref(100)
+const shadows = ref(true)
 const colorMode = ref<'vibrant' | 'soft'>('vibrant')
 const trafficStats = ref<TrafficStats | null>(null)
-const buildCatalog = [...washBays, ...supplyRacks]
+const buildCatalog = [...washBays, ...supplyRacks, ...lotExpansions]
 const purchasedBuildings = ref<string[]>([])
+const lotStage = computed(() =>
+  lotExpansions.filter((item) => purchasedBuildings.value.includes(item.id)).length,
+)
+const starter = computed(() => lotStage.value === 0)
+const activeLot = computed(() => (starter.value ? starterLot : expandedLot))
+const lotCenterX = computed(() => (lotWidth(lotStage.value) - lotWidth(0)) / 2)
+const plotPreviews = computed(() =>
+  lotExpansions.slice(lotStage.value).map(({ plot }, index) =>
+    ({ ...lotPlotBounds(plot), next: index === 0 }),
+  ),
+)
+let resumeTrafficStats: TrafficStats | undefined
 const buildings = computed<BuildItem[]>(() =>
   buildCatalog.map((item) => ({
     ...item,
@@ -207,7 +267,7 @@ const stockStorageKey = 'idle-car-wash-stock'
 const rackUnits = ref<Record<string, number>>({})
 const restocks = ref<Record<string, number>>({})
 try {
-  const saved: unknown = JSON.parse(localStorage.getItem(stockStorageKey) ?? '{}')
+  const saved: unknown = JSON.parse(businessStorage.read(stockStorageKey) ?? '{}')
   if (saved && typeof saved === 'object') {
     for (const { label } of supplyRacks) {
       const amount = (saved as Record<string, unknown>)[label]
@@ -228,7 +288,7 @@ watch(
   (value) => {
     if (previewMode.value) return
     try {
-      localStorage.setItem(stockStorageKey, JSON.stringify(value))
+      businessStorage.write(stockStorageKey, JSON.stringify(value))
     } catch {
       // Keep the current inventory in memory.
     }
@@ -283,17 +343,38 @@ const coinsPerPayment = 100
 const gameStorageKey = 'idle-car-wash-business'
 const mechanicalBolts = 0
 const coins = ref(0)
+let hasSavedBalance = false
+let coinReportInFlight = false
+let queuedCoinReport: number | undefined
+let lastReportedBalance: number | undefined
 const staff = ref<Employee[]>([])
 const payroll = computed(() => staff.value.reduce((total, employee) => total + employee.salary, 0))
 try {
-  const saved = JSON.parse(localStorage.getItem(gameStorageKey) ?? 'null')
-  const savedCoins = saved?.coins ?? Number(localStorage.getItem('idle-car-wash-coins'))
-  if (Number.isSafeInteger(savedCoins) && savedCoins >= 0) coins.value = savedCoins
+  const saved = JSON.parse(businessStorage.read(gameStorageKey) ?? 'null')
+  const legacyCoins = businessStorage.read('idle-car-wash-coins')
+  const savedCoins = saved?.coins ?? (legacyCoins === null ? undefined : Number(legacyCoins))
+  if (Number.isSafeInteger(savedCoins) && savedCoins >= 0) {
+    coins.value = savedCoins
+    hasSavedBalance = true
+  }
   if (Number.isInteger(saved?.day) && saved.day >= 1 && saved.day <= progression.length)
     day.value = saved.day
   if (Array.isArray(saved?.buildings)) {
+    const existing = new Set<unknown>(saved.buildings)
+    // Older saves may have paid for the plot that previously preceded Bay 2.
+    if (['bay-1-plot', 'east-annex', 'lot-east-1'].some((id) => existing.has(id))) {
+      coins.value += 1000
+    }
+    const legacyStage = Math.max(
+      ...[1, 2, 3].map((plot) => existing.has('lot-east-' + plot) ? plot : 0),
+      ...washBays.map((bay) => existing.has(bay.id) ? bay.bay : 0),
+      ...lotExpansions.map((item) => existing.has(item.id) ? item.plot : 0),
+    )
+    for (const item of lotExpansions) {
+      if (item.plot <= legacyStage) existing.add(item.id)
+    }
     purchasedBuildings.value = buildCatalog
-      .filter((item) => item.price > 0 && saved.buildings.includes(item.id))
+      .filter((item) => item.price > 0 && existing.has(item.id))
       .map((item) => item.id)
   }
   if (Array.isArray(saved?.staff)) {
@@ -313,10 +394,35 @@ try {
   // The business still works for this visit when browser storage is unavailable.
 }
 
+function queueCoinReport() {
+  if (rewardTool !== 'player' || previewMode.value) return
+  queuedCoinReport = coins.value
+  if (!coinReportInFlight) void flushCoinReport()
+}
+
+async function flushCoinReport() {
+  coinReportInFlight = true
+  try {
+    while (queuedCoinReport !== undefined && authenticatedUser.value?.id === account?.id) {
+      const balance = queuedCoinReport
+      queuedCoinReport = undefined
+      if (balance === lastReportedBalance) continue
+      await rewardsService.reportCoins(balance)
+      lastReportedBalance = balance
+    }
+  } catch {
+    // The next business save can retry without interrupting the game.
+  } finally {
+    if (authenticatedUser.value?.id !== account?.id) queuedCoinReport = undefined
+    coinReportInFlight = false
+  }
+}
+
 function saveBusiness() {
   if (previewMode.value) return
+  queueCoinReport()
   try {
-    localStorage.setItem(
+    businessStorage.write(
       gameStorageKey,
       JSON.stringify({
         coins: coins.value,
@@ -332,9 +438,21 @@ function saveBusiness() {
 
 function buyBuild(id: string) {
   const item = buildings.value.find((building) => building.id === id)
-  if (!item || item.owned || day.value < item.day || coins.value < item.price) return
+  if (!item || item.owned || coins.value < item.price) return
+  if (buildLockReason(item, day.value, buildings.value)) return
+  if (item.plot) {
+    resumeTrafficStats = trafficStats.value ?? undefined
+  }
   coins.value -= item.price
   purchasedBuildings.value = [...purchasedBuildings.value, id]
+  saveBusiness()
+}
+
+function hostEvent(id: TrafficEvent) {
+  const event = events[id]
+  if (!event || day.value < event.day || !shopOpen.value || coins.value < event.price) return
+  if (!traffic?.startEvent(id)) return
+  coins.value -= event.price
   saveBusiness()
 }
 
@@ -390,24 +508,29 @@ const yawRadians = (yaw * Math.PI) / 180
 const baseHeight = 1.35
 const baseDepth = 0.7
 const minDistance = 3.5
-const portrait = ref(false)
-const overviewDistance = computed(() => {
-  if (starter.value) return portrait.value ? 43 : 53
-  return portrait.value ? 58 : 76
+const aspectRatio = ref(1)
+const portrait = computed(() => aspectRatio.value < 0.8)
+const fov = computed(() => (portrait.value ? 32 : 35))
+const defaultDistance = computed(() => {
+  const expandedFraction = lotStage.value / lotExpansions.length
+  return portrait.value ? 43 + 15 * expandedFraction : 53 + 23 * expandedFraction
 })
-const fov = ref(35)
-const radius = ref(overviewDistance.value)
+const overviewDistance = computed(() =>
+  Math.max(defaultDistance.value, plotDistance(lotPlotBounds(lotExpansions[0]!.plot))),
+)
+const radius = ref(defaultDistance.value)
 const pan = ref(0)
 const depthPan = ref(0)
 const orbit = computed(() => yaw + 'deg ' + pitch.value + 'deg ' + radius.value + 'm')
 const target = computed(() => {
-  const x = pan.value * Math.cos(yawRadians) + depthPan.value * Math.sin(yawRadians)
+  const x = lotCenterX.value + pan.value * Math.cos(yawRadians) + depthPan.value * Math.sin(yawRadians)
   const z = baseDepth - pan.value * Math.sin(yawRadians) + depthPan.value * Math.cos(yawRadians)
   return x + 'm ' + baseHeight + 'm ' + z + 'm'
 })
 const dragging = ref(false)
 const pointers = new Map<number, { x: number; y: number; rightButton: boolean }>()
 let resizeObserver: ResizeObserver | undefined
+let focusedPlotId: string | undefined
 
 const clamp = (value: number, min: number, max: number) => Math.max(min, Math.min(max, value))
 
@@ -420,12 +543,11 @@ function showDay() {
 
 function configureTraffic() {
   const schedule = progression[day.value - 1]
-  if (!schedule) return
+  if (!schedule || !traffic || status.value !== 'ready') return
   const cashier = staff.value.find((employee) => employee.role === 'cashier')
-  traffic?.configure({
+  traffic.configure({
     day: day.value,
     objectives: schedule.objectives,
-    event: '',
     cashier: Boolean(cashier),
     cashierSeconds: cashier ? staffProfile(cashier).seconds : undefined,
     washerDelays: staff.value
@@ -433,15 +555,18 @@ function configureTraffic() {
       .map((employee) => staffProfile(employee).seconds)
       .sort((a, b) => a - b),
     open: shopOpen.value,
-    buildings: buildings.value.map((item) => ({
-      node: item.node,
-      bay: item.bay,
-      installed: day.value >= item.day && item.owned,
-    })),
+    buildings: buildings.value.flatMap((item) =>
+      item.node
+        ? [{ node: item.node, bay: item.bay, installed: day.value >= item.day && item.owned }]
+        : [],
+    ),
+    plotPreviews: plotPreviews.value,
+    resumeStats: resumeTrafficStats,
     supplies: stocks.value
       .filter((rack) => rack.owned && day.value >= rack.day)
       .map((rack) => rack.label),
   })
+  resumeTrafficStats = undefined
 }
 
 function ready() {
@@ -454,6 +579,7 @@ function ready() {
         trafficStats.value = stats
       },
       {
+        lotStage: lotStage.value,
         onPayment: creditPayment,
         takeStock,
         publishGate: (position) => {
@@ -464,9 +590,33 @@ function ready() {
         },
       },
     )
+  status.value = 'ready'
   configureTraffic()
   traffic?.setNightLighting(1 - daylight.value)
-  status.value = 'ready'
+}
+
+function plotDistance(plot: LotPlot) {
+  const vertical = (fov.value * Math.PI) / 360
+  const horizontal = Math.atan(Math.tan(vertical) * aspectRatio.value)
+  const pitchRadians = (defaultPitch * Math.PI) / 180
+  const groundWidth = (plot.width * Math.cos(yawRadians) + plot.depth * Math.sin(yawRadians)) / 2
+  const groundDepth = (plot.width * Math.sin(yawRadians) + plot.depth * Math.cos(yawRadians)) / 2
+  const projectedHeight = groundDepth * Math.cos(pitchRadians) + baseHeight * Math.sin(pitchRadians)
+  const nearestEdge = groundDepth * Math.sin(pitchRadians) + baseHeight * Math.cos(pitchRadians)
+  return nearestEdge + 1.12 * Math.max(groundWidth / Math.tan(horizontal), projectedHeight / Math.tan(vertical))
+}
+
+function viewPlot(id: string) {
+  const item = lotExpansions.find((entry) => entry.id === id)
+  if (!item) return
+  const plot = lotPlotBounds(item.plot)
+  const x = plot.x - lotCenterX.value
+  const z = lotCenterZ - baseDepth
+  focusedPlotId = id
+  pitch.value = defaultPitch
+  radius.value = plotDistance(plot)
+  pan.value = x * Math.cos(yawRadians) - z * Math.sin(yawRadians)
+  depthPan.value = x * Math.sin(yawRadians) + z * Math.cos(yawRadians)
 }
 
 function verticalSpan() {
@@ -480,30 +630,39 @@ function constrainPan(candidate: number) {
   const limit = starter.value
     ? Math.max(18, 29 - Math.max(0, width - 21) * 0.35)
     : Math.max(22, 39 - Math.max(0, width - 30) * 0.34)
-  return clamp(candidate, -limit, limit)
+  const plotLimit = (lotPlotBounds(washBays.length).x - lotCenterX.value) * Math.cos(yawRadians)
+  return clamp(candidate, -limit, Math.max(limit, plotLimit))
 }
 
 function constrainDepth(candidate: number) {
   const limit = starter.value
     ? Math.max(17, 27 - verticalSpan() * 0.25)
     : Math.max(20, 33 - verticalSpan() * 0.23)
-  return clamp(candidate, -limit, limit)
+  const plotLimit = (lotPlotBounds(washBays.length).x - lotCenterX.value) * Math.sin(yawRadians)
+  return clamp(candidate, -limit, Math.max(limit, plotLimit))
 }
 
 function zoom(factor: number) {
-  radius.value = clamp(radius.value * factor, minDistance, overviewDistance.value)
+  focusedPlotId = undefined
+  radius.value = clamp(
+    radius.value * factor ** (zoomSpeed.value / 100),
+    minDistance,
+    overviewDistance.value,
+  )
   pan.value = constrainPan(pan.value)
   depthPan.value = constrainDepth(depthPan.value)
 }
 
 function move(horizontal: number, vertical = 0) {
   if (!viewer.value?.clientHeight) return
-  const metersPerPixel = verticalSpan() / viewer.value.clientHeight
+  focusedPlotId = undefined
+  const metersPerPixel = (verticalSpan() / viewer.value.clientHeight) * (panSpeed.value / 100)
   pan.value = constrainPan(pan.value - horizontal * metersPerPixel)
   depthPan.value = constrainDepth(depthPan.value - vertical * metersPerPixel)
 }
 
 function tilt(change: number) {
+  focusedPlotId = undefined
   pitch.value = clamp(pitch.value + change, minPitch, maxPitch)
 }
 
@@ -586,13 +745,16 @@ function key(event: KeyboardEvent) {
 }
 
 function resetView() {
+  focusedPlotId = undefined
   pan.value = 0
   depthPan.value = 0
   pitch.value = defaultPitch
-  radius.value = overviewDistance.value
+  radius.value = defaultDistance.value
 }
 
-watch([day, shopOpen, () => staff.value.length, purchasedBuildings], configureTraffic)
+watch([day, shopOpen, () => staff.value.length, purchasedBuildings], configureTraffic, {
+  flush: 'post',
+})
 watch(day, showDay)
 watch(daylight, (level) => traffic?.setNightLighting(1 - level))
 watch(activeLot, () => {
@@ -602,18 +764,31 @@ watch(activeLot, () => {
   status.value = 'loading'
   resetView()
 })
-watch(overviewDistance, (distance, previous) => {
-  if (radius.value === previous || radius.value > distance) radius.value = distance
+watch(lotStage, (stage, previous) => {
+  if (stage === 0 || previous === 0 || status.value !== 'ready') return
+  resetView()
+  ready()
+})
+watch(defaultDistance, (distance, previous) => {
+  if (!focusedPlotId && radius.value === previous) radius.value = distance
+})
+watch(overviewDistance, (distance) => {
+  if (radius.value > distance) radius.value = distance
   pan.value = constrainPan(pan.value)
   depthPan.value = constrainDepth(depthPan.value)
 })
 watch([orbit, target], () => viewer.value?.jumpCameraToGoal(), { flush: 'post' })
 onMounted(() => {
+  if (hasSavedBalance) queueCoinReport()
   if (!viewer.value) return
   resizeObserver = new ResizeObserver(([size]) => {
     if (!size || size.contentRect.height === 0) return
-    portrait.value = size.contentRect.width / size.contentRect.height < 0.8
-    fov.value = portrait.value ? 32 : 35
+    if (size.contentRect.width === 0) return
+    aspectRatio.value = size.contentRect.width / size.contentRect.height
+    if (focusedPlotId) {
+      viewPlot(focusedPlotId)
+      return
+    }
     pan.value = constrainPan(pan.value)
     depthPan.value = constrainDepth(depthPan.value)
   })
@@ -719,32 +894,21 @@ button.service-ring:enabled:hover {
   font-size: 18px;
 }
 .payment-coin {
+  --coin-size: 43px;
   display: grid;
+  width: var(--coin-size);
+  height: var(--coin-size);
   place-items: center;
-  width: 43px;
-  height: 43px;
-  color: #754203;
-  background: linear-gradient(#fff48b, #ffc043 65%, #f49213);
-  border: 3px solid #ffe378;
+  padding: 0;
+  background: transparent;
+  border: 0;
   border-radius: 50%;
-  box-shadow:
-    0 3px #ab6211,
-    0 4px 9px #102b58aa;
+  box-shadow: 0 4px 9px #102b58aa;
   cursor: pointer;
   pointer-events: auto;
 }
 .payment-coin:hover {
   filter: brightness(1.15);
-}
-.payment-coin span {
-  display: grid;
-  width: 29px;
-  height: 29px;
-  place-items: center;
-  border: 2px solid #d98a24;
-  border-radius: 50%;
-  font-size: 20px;
-  font-weight: 950;
 }
 .service-label {
   padding: 1px 6px;
@@ -753,6 +917,11 @@ button.service-ring:enabled:hover {
   border-radius: 9px;
   font-size: 11px;
   font-variant-numeric: tabular-nums;
+}
+.event-vehicle {
+  color: #312066;
+  background: #e4d7ff;
+  white-space: nowrap;
 }
 .night-tint {
   position: absolute;

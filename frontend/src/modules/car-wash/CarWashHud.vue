@@ -36,7 +36,7 @@
 
   <dl class="currency-balances" aria-label="Game balances">
     <div class="currency-balance">
-      <dt><span class="coin-icon" aria-hidden="true">$</span> Coins</dt> 12
+      <dt><CoinIcon /> Coins</dt>
       <dd>{{ balanceFormat.format(coins) }}</dd>
     </div>
     <div class="currency-balance">
@@ -63,13 +63,16 @@
   </nav>
 
   <div class="utilities" aria-label="Game tools">
-    <button type="button" aria-label="Overview" title="Overview" @click="open('overview')">
-      <i class="pi pi-chart-bar" aria-hidden="true"></i>
-    </button>
     <button type="button" aria-label="Progress" title="Progress" @click="open('plan')">
       <i class="pi pi-calendar" aria-hidden="true"></i>
     </button>
-    <button type="button" aria-label="Settings" title="Settings" @click="open('settings')">
+    <button v-if="rewardTool === 'player'" type="button" aria-label="Rewards" title="Rewards" @click="openRewards">
+      <i class="pi pi-gift" aria-hidden="true"></i>
+    </button>
+    <button v-if="rewardTool === 'admin'" type="button" aria-label="Admin" title="Admin" @click="openRewards">
+      <i class="pi pi-inbox" aria-hidden="true"></i>
+    </button>
+    <button type="button" aria-label="Settings" title="Settings" @click="openSettings">
       <i class="pi pi-sliders-h" aria-hidden="true"></i>
     </button>
   </div>
@@ -93,6 +96,7 @@
     v-if="panel"
     class="drawer"
     :class="{
+      catalogue: isCatalogue,
       'progress-drawer':
         panel === 'plan' ||
         panel === 'jobs' ||
@@ -100,7 +104,8 @@
         panel === 'staff' ||
         panel === 'recruitment' ||
         panel === 'reviews' ||
-        panel === 'build',
+        panel === 'build' ||
+        panel === 'events',
     }"
     :aria-label="panelTitle"
     @keydown.esc="panel = null"
@@ -130,78 +135,109 @@
         <span v-if="panel === 'build'" class="progress-emblem" aria-hidden="true">
           <i class="pi pi-hammer"></i>
         </span>
+        <span v-if="panel === 'events'" class="progress-emblem" aria-hidden="true">
+          <i class="pi pi-sparkles"></i>
+        </span>
         {{ panelTitle }}
       </h2>
+      <strong v-if="isCatalogue" class="balance">{{ balanceFormat.format(coins) }} coins</strong>
       <button type="button" aria-label="Close panel" @click="panel = null">
         <i class="pi pi-times" aria-hidden="true"></i>
       </button>
     </header>
 
-    <template v-if="panel === 'plan' || panel === 'jobs'">
-      <div v-if="panel === 'plan'" class="mission-tabs" aria-label="Mission panel views">
+    <template v-if="isCatalogue">
+      <p v-if="panel === 'events' && traffic?.activeEvent" class="event-status" role="status">
+        {{ events[traffic.activeEvent].label }} · {{ traffic.eventArrivalsLeft }} still to enter
+        <template v-if="!canHostEvent"> · Intake closed</template>
+      </p>
+      <p v-else-if="panel === 'events' && !canHostEvent" class="event-status">
+        Open the car wash to host an event.
+      </p>
+      <nav v-if="panel !== 'events'" class="categories" aria-label="Catalogue filters">
+        <template v-if="panel === 'plan'">
+          <button
+            v-for="tab in planTabs"
+            :key="tab.key"
+            :aria-pressed="planTab === tab.key"
+            @click="planTab = tab.key"
+          >
+            {{ tab.label }}
+          </button>
+        </template>
+        <template v-else>
+          <button
+            v-for="group in categories"
+            :key="group"
+            :aria-pressed="filter === group"
+            @click="filter = group"
+          >
+            {{ group }}
+          </button>
+          <button v-if="panel === 'staff' && day >= recruitmentDay" @click="openRecruitment">
+            View applicants →
+          </button>
+          <button v-if="panel === 'recruitment'" @click="panel = 'staff'">← Staff</button>
+        </template>
+      </nav>
+      <div :key="panel + '-' + planTab + '-' + filter" class="tiles">
         <button
-          v-for="tab in planTabs"
-          :key="tab.key"
-          type="button"
-          :aria-pressed="planTab === tab.key"
-          @click="planTab = tab.key"
+          v-for="row in visibleRows"
+          :key="row.id"
+          class="tile"
+          :class="{ locked: row.locked, good: row.good }"
+          :aria-pressed="selected?.id === row.id"
+          @click="selection = row.id"
         >
-          <i class="pi" :class="tab.icon" aria-hidden="true"></i> {{ tab.label }}
+          <span class="art" aria-hidden="true">
+            <img v-if="row.icon === 'pi-car'" :src="missionCarUrl" alt="" />
+            <img v-else-if="row.plot" :src="lotThumbnailUrl" alt="" />
+            <img v-else-if="pictures[row.id]" :src="pictures[row.id]" alt="" />
+            <CoinIcon v-else-if="row.icon === 'coin'" class="mission-coin" />
+            <i v-else-if="row.icon" class="pi mission-icon" :class="row.icon"></i>
+          </span>
+          <strong>{{ row.title }}</strong>
+          <span
+            ><i
+              v-if="row.locked || row.good"
+              class="pi"
+              :class="row.locked ? 'pi-lock' : 'pi-check'"
+              aria-hidden="true"
+            ></i>
+            {{ row.status }}</span
+          >
         </button>
       </div>
-      <ul v-if="panel === 'jobs' || planTab === 'missions'" class="mission-list">
-        <li v-for="mission in missions" :key="mission.label">
-          <span
-            class="mission-icon"
-            :class="{ 'payment-icon': mission.icon === 'pi-credit-card' }"
-            aria-hidden="true"
-          >
-            <i class="pi" :class="mission.icon"></i>
-          </span>
-          <div class="mission-content">
-            <span class="mission-label">{{ mission.label }}</span>
-            <small v-if="!mission.goals.length" class="untracked-mission">Preview objective</small>
-            <div v-for="goal in mission.goals" :key="goal.label" class="mission-meter">
-              <progress
-                :aria-label="goal.label || mission.label"
-                :max="goal.target"
-                :value="Math.min(goal.current, goal.target)"
-              ></progress>
-              <span aria-hidden="true">
-                {{ goal.current }} / {{ goal.target }}{{ goal.label && ' ' + goal.label }}
-              </span>
-            </div>
-          </div>
-        </li>
-      </ul>
-      <section v-else class="unlock-summary" aria-labelledby="day-unlocks-title">
-        <h3 id="day-unlocks-title" class="unlock-banner">
-          <i class="pi pi-lock-open" aria-hidden="true"></i> Day {{ day }} Unlocks
-        </h3>
-        <p v-if="day === 1" class="unlock-intro">
-          Start washing and soaping cars in your first bay. Collect payments at the counter, restock
-          shampoo manually, and queue up to three cars in the waiting area.
-        </p>
-        <ul class="unlock-grid">
-          <li v-for="unlock in dayUnlocks" :key="unlock.title" class="unlock-card">
-            <span class="unlock-art" :class="unlock.theme" aria-hidden="true">
-              <i class="pi" :class="unlock.icon"></i>
-            </span>
-            <div>
-              <h4>{{ unlock.title }}</h4>
-              <span class="unlock-badge" :class="{ 'preview-badge': unlock.preview }">
-                <i
-                  class="pi"
-                  :class="unlock.preview ? 'pi-eye' : 'pi-check'"
-                  aria-hidden="true"
-                ></i>
-                {{ unlock.preview ? 'Preview' : 'Unlocked' }}
-              </span>
-            </div>
-          </li>
-        </ul>
-        <p class="unlock-speed">Speed cap · Level {{ entry.speedCap }}</p>
+      <section v-if="selected" class="details" aria-live="polite">
+        <button
+          v-if="selected.plot"
+          type="button"
+          class="restock-button view-plot"
+          @click="viewPlot(selected.id)"
+        >
+          View lot
+        </button>
+        <button
+          v-if="selected.run"
+          class="restock-button"
+          :disabled="selected.disabled"
+          @click="selected.run()"
+        >
+          {{ selected.action }}
+        </button>
+        <h3>{{ selected.title }}</h3>
+        <b>{{ selected.status }}</b>
+        <p>{{ selected.description }}</p>
+        <div v-for="goal in selected.goals" :key="goal.label" class="meter">
+          <progress
+            :aria-label="goal.label || selected.title"
+            :value="Math.min(goal.current, goal.target)"
+            :max="goal.target"
+          ></progress>
+          {{ goal.current }} / {{ goal.target }} {{ goal.label }}
+        </div>
       </section>
+      <p v-else>No vacancies for unlocked roles.</p>
     </template>
 
     <footer v-if="panel === 'plan'" class="day-settlement">
@@ -222,180 +258,7 @@
       </p>
     </footer>
 
-    <template v-if="panel === 'overview'">
-      <dl class="stats">
-        <div>
-          <dt>Current day</dt>
-          <dd>{{ day }} / {{ progression.length }}</dd>
-        </div>
-        <div>
-          <dt>Available wash bays</dt>
-          <dd>{{ bayCount }}</dd>
-        </div>
-        <div>
-          <dt>Available supply racks</dt>
-          <dd>{{ rackCount }}</dd>
-        </div>
-        <div>
-          <dt>Daily objectives</dt>
-          <dd>{{ entry.objectives.length }}</dd>
-        </div>
-      </dl>
-    </template>
-
-    <template v-else-if="panel === 'settings'">
-      <div class="setting-row">
-        <label for="color-intensity">Color intensity</label>
-        <select id="color-intensity" v-model="colorMode">
-          <option value="vibrant">Vibrant</option>
-          <option value="soft">Soft</option>
-        </select>
-      </div>
-      <button type="button" class="panel-action" @click="$emit('reset-camera')">
-        Reset camera
-      </button>
-      <button type="button" class="panel-action sign-out" @click="$emit('sign-out')">
-        Sign out
-      </button>
-    </template>
-
-    <ul v-else-if="panel === 'parts'" class="panel-item-list">
-      <li v-for="rack in stocks" :key="rack.label" class="panel-item-card">
-        <span class="mission-icon" aria-hidden="true"><i class="pi pi-box"></i></span>
-        <div class="stock-info">
-          <strong>{{ rack.label }}</strong>
-          <template v-if="rack.owned && day >= rack.day">
-            <span>{{ rack.units }} / {{ rack.capacity }} left</span>
-            <progress
-              :aria-label="rack.label + ' stock remaining'"
-              :value="rack.units"
-              :max="rack.capacity"
-            ></progress>
-          </template>
-          <span v-else-if="day < rack.day">
-            <i class="pi pi-lock" aria-hidden="true"></i> Unlocks Day {{ rack.day }}
-          </span>
-          <span v-else>Purchase this rack in Build</span>
-        </div>
-        <button
-          v-if="rack.owned && day >= rack.day"
-          type="button"
-          class="restock-button"
-          :aria-label="'Restock ' + rack.label"
-          :disabled="rack.units >= rack.capacity || rack.restockSeconds > 0"
-          @click="$emit('restock', rack.label)"
-        >
-          {{ rack.restockSeconds > 0 ? rack.restockSeconds + 's' : 'Restock' }}
-        </button>
-      </li>
-    </ul>
-
-    <template v-else-if="panel === 'staff'">
-      <button
-        v-if="day >= recruitmentDay"
-        class="restock-button recruitment-action"
-        type="button"
-        @click="openRecruitment"
-      >
-        <i class="pi pi-user-plus" aria-hidden="true"></i> View applicants
-      </button>
-      <ul class="panel-item-list">
-        <li v-for="item in staffRoles" :key="item.id" class="panel-item-card staff-card">
-          <span class="mission-icon" aria-hidden="true"><i class="pi pi-user"></i></span>
-          <div class="stock-info">
-            <strong>{{ item.label }}</strong>
-            <span v-if="hiredEmployee(item.id)">
-              {{ hiredEmployee(item.id)?.name }} · {{ hiredEmployee(item.id)?.salary }} coins/day
-            </span>
-          </div>
-          <span class="unlock-badge" :class="{ 'preview-badge': day < item.day }">
-            <i class="pi" :class="day < item.day ? 'pi-lock' : 'pi-check'" aria-hidden="true"></i>
-            {{
-              day < item.day ? 'Day ' + item.day : hiredEmployee(item.id) ? 'Hired' : 'Available'
-            }}
-          </span>
-        </li>
-      </ul>
-      <p v-if="day < recruitmentDay">Recruitment opens on Day {{ recruitmentDay }}.</p>
-    </template>
-
-    <template v-else-if="panel === 'recruitment'">
-      <button class="restock-button recruitment-action" type="button" @click="panel = 'staff'">
-        <i class="pi pi-arrow-left" aria-hidden="true"></i> Staff
-      </button>
-      <ul v-if="availableApplicants.length" class="panel-item-list">
-        <li
-          v-for="candidate in availableApplicants"
-          :key="candidate.role + candidate.name"
-          class="panel-item-card"
-        >
-          <span class="mission-icon" aria-hidden="true"><i class="pi pi-user"></i></span>
-          <div class="stock-info">
-            <strong>{{ candidate.name }}</strong>
-            <span>{{ staffRoles.find((role) => role.id === candidate.role)?.label }}</span>
-            <span class="applicant-quip">{{ staffProfile(candidate).quip }}</span>
-            <span>
-              {{ staffProfile(candidate).action }} in {{ staffProfile(candidate).seconds }}s ·
-              {{ candidate.salary }} coins/day
-            </span>
-          </div>
-          <button
-            class="restock-button"
-            type="button"
-            :aria-label="'Hire ' + candidate.name"
-            :disabled="coins < payroll + candidate.salary"
-            @click="$emit('hire', candidate)"
-          >
-            Hire
-          </button>
-        </li>
-      </ul>
-      <p v-else>No vacancies for unlocked roles.</p>
-      <p v-if="availableApplicants.some((candidate) => coins < payroll + candidate.salary)">
-        You need enough coins to cover a full day’s payroll before hiring.
-      </p>
-    </template>
-
-    <template v-else-if="panel === 'build'">
-      <div class="build-balance">
-        <span class="coin-icon" aria-hidden="true">$</span>
-        <strong>{{ balanceFormat.format(coins) }} coins</strong>
-      </div>
-      <section v-for="group in buildGroups" :key="group.label" class="build-group">
-        <h3>{{ group.label }}</h3>
-        <ul class="panel-item-list">
-          <li v-for="item in group.items" :key="item.id" class="panel-item-card">
-            <span class="mission-icon" aria-hidden="true">
-              <i class="pi" :class="item.bay ? 'pi-car' : 'pi-box'"></i>
-            </span>
-            <div class="stock-info">
-              <strong>{{ item.label }}{{ item.bay ? '' : ' rack' }}</strong>
-              <span v-if="day < item.day">Unlocks Day {{ item.day }}</span>
-              <span v-else-if="item.owned">Built</span>
-              <span v-else-if="coins < item.price"
-                >Need {{ balanceFormat.format(item.price - coins) }} more coins</span
-              >
-            </div>
-            <span v-if="day >= item.day && item.owned" class="unlock-badge">
-              <i class="pi pi-check" aria-hidden="true"></i> Owned
-            </span>
-            <button
-              v-else
-              type="button"
-              class="restock-button"
-              :aria-label="'Build ' + item.label + ' for ' + item.price + ' coins'"
-              :disabled="day < item.day || coins < item.price"
-              @click="$emit('buy-build', item.id)"
-            >
-              <i class="pi" :class="day < item.day ? 'pi-lock' : 'pi-plus'" aria-hidden="true"></i>
-              {{ balanceFormat.format(item.price) }}
-            </button>
-          </li>
-        </ul>
-      </section>
-    </template>
-
-    <section v-else-if="panel === 'reviews'" class="reviews-card" aria-label="Customer feedback">
+    <section v-if="panel === 'reviews'" class="reviews-card" aria-label="Customer feedback">
       <template v-if="reviewCount">
         <div class="review-heading">
           <span class="review-emoji" aria-hidden="true">{{ reviewMood.emoji }}</span>
@@ -434,10 +297,14 @@
 </template>
 
 <script setup lang="ts">
-import { computed, ref } from 'vue'
+import { computed, ref, watch } from 'vue'
+import lotThumbnailUrl from '@/assets/build-thumbnails/lot-shell.png'
+import missionCarUrl from '@/assets/cars/compact-hatchback-mission.png'
 import logoUrl from '@/assets/Idle Car Wash Empire Logo.png?url'
-import { progression, type BuildItem, type RackStock } from './progression'
+import CoinIcon from './CoinIcon.vue'
+import { buildLockReason, progression, type BuildItem, type RackStock } from './progression'
 import type { TrafficStats } from './traffic.js'
+import { events, type TrafficEvent } from './events'
 import {
   generateApplicants,
   recruitmentDay,
@@ -446,18 +313,19 @@ import {
   type Employee,
 } from './staff'
 
-type Management = 'jobs' | 'parts' | 'staff' | 'reviews' | 'build'
-type Panel = Management | 'plan' | 'overview' | 'settings' | 'recruitment'
+type Management = 'jobs' | 'parts' | 'staff' | 'reviews' | 'build' | 'events'
+type Panel = Management | 'plan' | 'recruitment'
 
-const colorMode = defineModel<'vibrant' | 'soft'>('colorMode', { required: true })
 const props = defineProps<{
   day: number
   previewMode: boolean
+  rewardTool?: 'admin' | 'player'
   staff: Employee[]
   payroll: number
   restockedUnits: number
   customersOnSite: number
   traffic: TrafficStats | null
+  canHostEvent?: boolean
   stocks: RackStock[]
   buildings: BuildItem[]
   coins: number
@@ -466,11 +334,13 @@ const props = defineProps<{
   isNight: boolean
 }>()
 const balanceFormat = new Intl.NumberFormat()
-defineEmits<{
-  'reset-camera': []
-  'sign-out': []
+const emit = defineEmits<{
+  settings: []
+  rewards: []
   restock: [label: string]
   'buy-build': [id: string]
+  'host-event': [id: TrafficEvent]
+  'view-plot': [id: string]
   hire: [employee: Employee]
   'next-day': [day: number]
   'skip-day': [offset: -1 | 1]
@@ -482,6 +352,7 @@ const navigation: { key: Management; label: string; icon: string; color: string 
   { key: 'staff', label: 'Staff', icon: 'pi-users', color: 'sky' },
   { key: 'reviews', label: 'Reviews', icon: 'pi-star', color: 'coral' },
   { key: 'build', label: 'Build', icon: 'pi-hammer', color: 'amber' },
+  { key: 'events', label: 'Events', icon: 'pi-sparkles', color: 'violet' },
 ]
 const quick = [
   { key: 'parts', label: 'Stocks', icon: 'pi-box', color: 'amber' },
@@ -493,14 +364,38 @@ const planTabs = [
 ] as const
 const panels = {
   plan: 'Progress',
-  overview: 'Overview',
-  settings: 'Settings',
   recruitment: 'Applicants',
 }
 function objectiveGoals(text: string) {
   const stats = props.traffic
   if (!stats) return []
   const objective = text.toLowerCase()
+  const eventServices = Object.values(stats.byEvent).reduce((total, served) => total + served, 0)
+  const countFromText = (value: string) => Number(value.replace(/,/g, ''))
+  if (/^activate/.test(objective)) {
+    const event = Object.entries(events).find(([, details]) => objective.includes(details.label.toLowerCase()))
+    if (event) {
+      return [{
+        current: Number(Boolean(stats.eventActivations[event[0] as TrafficEvent])),
+        target: 1,
+        label: 'activation',
+      }]
+    }
+    const count = /\b(two|three|five) different events\b/.exec(objective)
+    const targets: Record<string, number> = { two: 2, three: 3, five: 5 }
+    const target = targets[count?.[1] ?? '']
+    if (target) {
+      return [{ current: Object.keys(stats.eventActivations).length, target, label: 'different events' }]
+    }
+  }
+  const servicesDuringEvent = /^complete ([\d,]+) services during the event/.exec(objective)
+  if (servicesDuringEvent?.[1]) {
+    return [{ current: eventServices, target: countFromText(servicesDuringEvent[1]), label: 'event services' }]
+  }
+  const eventCustomers = /^serve ([\d,]+) event customers/.exec(objective)
+  const eventGoals = eventCustomers?.[1]
+    ? [{ current: eventServices, target: countFromText(eventCustomers[1]), label: 'event customers' }]
+    : []
   const bayBuild = /^construct bay ([2-4])/.exec(objective)
   const rackBuild = /^purchase an? (.+?) (?:supply )?rack/.exec(objective)
   const buildId = bayBuild?.[1]
@@ -508,7 +403,7 @@ function objectiveGoals(text: string) {
     : rackBuild?.[1]?.replace(' towel', '').replace(/ /g, '-')
   const building = props.buildings.find((item) => item.id === buildId)
   if (building) return [{ current: Number(building.owned), target: 1, label: '' }]
-  const count = (value: string) => Number(value.replace(/,/g, ''))
+  const count = countFromText
   const coinsGoal = /^earn ([0-9,]+) coins/.exec(objective)
   if (coinsGoal?.[1])
     return [{ current: stats.payments * 100, target: count(coinsGoal[1]), label: '' }]
@@ -565,12 +460,13 @@ function objectiveGoals(text: string) {
       if (type.includes('exotic')) return 'exotic car'
       return type.startsWith('sedan') ? 'sedan' : 'hatchback'
     }
-    return types
-      .filter((match) => !/sports|vip|exotic/i.test(match[2]!))
-      .map((match) => {
+    return [
+      ...eventGoals,
+      ...types.map((match) => {
         const category = mapType(match[2]!)
         return { current: stats.byType[category] ?? 0, target: count(match[1]!), label: category }
-      })
+      }),
+    ]
   }
   return []
 }
@@ -614,9 +510,9 @@ const dayUnlocks = computed(() => {
 const missions = computed(() =>
   entry.value.objectives.map((label) => ({
     label,
-    icon: /^collect/i.test(label)
-      ? 'pi-credit-card'
-      : /^(wash|serve)/i.test(label)
+    icon: /\b(coins|payments?)\b/i.test(label)
+      ? 'coin'
+      : /^(wash|serve)\b|^complete\b.*\bservices?\b/i.test(label)
         ? 'pi-car'
         : 'pi-flag',
     goals: objectiveGoals(label),
@@ -636,13 +532,225 @@ const panelTitle = computed(() => {
 const bayCount = computed(
   () => props.buildings.filter((item) => item.bay && item.owned && props.day >= item.day).length,
 )
-const rackCount = computed(
-  () => props.stocks.filter((item) => item.owned && props.day >= item.day).length,
+type Listing = {
+  id: string
+  title: string
+  group: string
+  status: string
+  description: string
+  icon?: string
+  plot?: boolean
+  locked?: boolean
+  good?: boolean
+  goals?: { label: string; current: number; target: number }[]
+  action?: string
+  disabled?: boolean
+  run?: () => void
+}
+// The render filename matches the bay or rack ID used by the catalogue.
+const catalogueThumbnails = import.meta.glob<string>(
+  ['../../assets/racks/thumbnails/*.png', '../../assets/build-thumbnails/bay-*.png'],
+  { eager: true, import: 'default', query: '?url' },
 )
-const buildGroups = computed(() => [
-  { label: 'Wash bays', items: props.buildings.filter((item) => item.bay) },
-  { label: 'Supply racks', items: props.buildings.filter((item) => !item.bay) },
-])
+const pictures = Object.fromEntries(
+  Object.entries(catalogueThumbnails).map(([path, url]) => [
+    path.slice(path.lastIndexOf('/') + 1, -'.png'.length),
+    url,
+  ]),
+)
+const isCatalogue = computed(() => !!panel.value && panel.value !== 'reviews')
+const rows = computed<Listing[]>(() => {
+  const { day, coins, payroll } = props
+  const amount = (n: number) => balanceFormat.format(n) + ' coins'
+  switch (panel.value) {
+    case 'events':
+      return Object.entries(events).map(([id, event]) => {
+        const locked = day < event.day
+        const running = props.traffic?.activeEvent === id
+        return {
+          id,
+          title: event.label,
+          group: 'Events',
+          icon: 'pi-sparkles',
+          locked,
+          good: running,
+          status: locked ? 'Day ' + event.day : running ? 'Active' : amount(event.price),
+          description: event.description + ' Up to ' + event.arrivals + ' arrivals per event.',
+          action: running ? 'Active' : 'Host · ' + amount(event.price),
+          disabled: locked || !props.canHostEvent || Boolean(props.traffic?.activeEvent) || coins < event.price,
+          run: () => emit('host-event', id as TrafficEvent),
+        }
+      })
+    case 'build':
+      return props.buildings.map((item) => {
+        const lockReason = buildLockReason(item, day, props.buildings)
+        const locked = Boolean(lockReason)
+        const short = coins < item.price
+        if (item.plot) {
+          return {
+            id: item.id,
+            title: item.label,
+            group: 'Lot expansions',
+            plot: true,
+            locked,
+            good: item.owned,
+            status: item.owned ? 'Owned' : lockReason || amount(item.price),
+            description: item.owned
+              ? 'This plot is part of your lot.'
+              : 'Widen the lot and open space to build Wash Bay ' + item.plot + '.',
+            action: short ? amount(item.price - coins) + ' short' : 'Buy land · ' + amount(item.price),
+            disabled: locked || short,
+            run: item.owned ? undefined : () => emit('buy-build', item.id),
+          }
+        }
+        return {
+          id: item.id,
+          title: item.label + (item.bay ? '' : ' rack'),
+          group: item.bay ? 'Wash bays' : 'Supply racks',
+          locked,
+          good: item.owned && !locked,
+          status: locked ? lockReason : item.owned ? 'Owned' : amount(item.price),
+          description: locked
+            ? (day < item.day ? 'Unlocks on ' + lockReason : lockReason) + ' · ' + amount(item.price)
+            : item.owned
+              ? 'Already built.'
+              : item.bay
+                ? 'Add a wash bay to serve more cars.'
+                : 'Add this supply rack to Stocks.',
+          action:
+            short && !locked
+              ? amount(item.price - coins) + ' short'
+              : 'Build · ' + amount(item.price),
+          disabled: locked || short,
+          run: item.owned ? undefined : () => emit('buy-build', item.id),
+        }
+      })
+    case 'parts':
+      return props.stocks.map((r) => {
+        const locked = day < r.day
+        const ready = r.owned && !locked
+        return {
+          id: props.buildings.find((b) => !b.bay && b.label === r.label)?.id ?? r.label,
+          title: r.label,
+          group: ready ? 'Owned' : locked ? 'Locked' : 'Available',
+          locked,
+          good: ready && r.units > 0,
+          status: locked
+            ? 'Day ' + r.day
+            : ready
+              ? r.units + ' / ' + r.capacity + ' left'
+              : 'Available in Build',
+          description: locked
+            ? 'Unlocks on Day ' + r.day
+            : ready
+              ? r.units >= r.capacity
+                ? 'Rack full.'
+                : 'Restock supplies for the next wash.'
+              : 'Purchase this rack in Build.',
+          goals: ready ? [{ label: 'units', current: r.units, target: r.capacity }] : [],
+          action: r.restockSeconds > 0 ? r.restockSeconds + 's' : 'Restock',
+          disabled: r.units >= r.capacity || r.restockSeconds > 0,
+          run: ready ? () => emit('restock', r.label) : undefined,
+        }
+      })
+    case 'staff':
+      return staffRoles.map((role) => {
+        const employee = hiredEmployee(role.id)
+        const locked = day < role.day
+        const group = locked ? 'Locked' : employee ? 'Hired' : 'Available'
+        return {
+          id: role.id,
+          title: role.label,
+          group,
+          locked,
+          good: !!employee,
+          status: locked ? 'Day ' + role.day : (employee?.name ?? group),
+          description:
+            (day < recruitmentDay ? 'Recruitment opens on Day ' + recruitmentDay + '. ' : '') +
+            group +
+            ' · ' +
+            amount(employee?.salary ?? role.pay) +
+            '/day',
+        }
+      })
+    case 'recruitment':
+      return availableApplicants.value.map((c) => {
+        const profile = staffProfile(c)
+        const disabled = coins < payroll + c.salary
+        const group = staffRoles.find((r) => r.id === c.role)!.label
+        return {
+          id: c.role + c.name,
+          title: c.name,
+          group,
+          status: amount(c.salary) + '/day',
+          description:
+            group +
+            ' · ' +
+            profile.action +
+            ' in ' +
+            profile.seconds +
+            's. ' +
+            profile.quip +
+            (disabled ? ' Cover a full day of payroll to hire.' : ''),
+          disabled,
+          action: 'Hire',
+          run: () => emit('hire', c),
+        }
+      })
+    case 'plan':
+      if (planTab.value === 'unlocks')
+        return dayUnlocks.value.map((u) => ({
+          id: u.title,
+          title: u.title,
+          group: 'Unlocks',
+          good: !u.preview,
+          status: u.preview ? 'Preview' : 'Unlocked',
+          description:
+            'Day ' +
+            day +
+            ' · Speed cap level ' +
+            entry.value.speedCap +
+            (day === 1
+              ? ' · Wash and soap cars, collect payments and restock shampoo manually. Up to three cars can wait.'
+              : ''),
+        }))
+      break
+    case 'jobs':
+      break
+    default:
+      return []
+  }
+  return missions.value.map((m) => {
+    const good = m.goals.length > 0 && m.goals.every((g) => g.current >= g.target)
+    const group = good ? 'Complete' : m.goals.length ? 'In progress' : 'Preview'
+    return {
+      id: m.label,
+      title: m.label,
+      icon: m.icon,
+      group,
+      good,
+      status: group,
+      goals: m.goals,
+      description: 'Day ' + day + ' objective',
+    }
+  })
+})
+const selection = ref('')
+const filter = ref('All')
+const categories = computed(() => ['All', ...new Set(rows.value.map((row) => row.group))])
+watch([panel, planTab], () => {
+  filter.value = 'All'
+  selection.value = ''
+})
+watch(categories, (groups) => {
+  if (!groups.includes(filter.value)) filter.value = 'All'
+})
+const visibleRows = computed(() =>
+  rows.value.filter((row) => filter.value === 'All' || row.group === filter.value),
+)
+const selected = computed(
+  () => visibleRows.value.find((row) => row.id === selection.value) ?? visibleRows.value[0],
+)
 const reviewCount = computed(() => props.traffic?.reviewCount ?? 0)
 const happiness = computed(() => Math.round(props.traffic?.reviewScore ?? 0))
 const starRating = computed(() => ((props.traffic?.reviewScore ?? 0) / 20).toFixed(1))
@@ -654,6 +762,20 @@ const reviewMood = computed(() => {
 
 function open(current: Panel) {
   panel.value = panel.value === current ? null : current
+}
+function viewPlot(id: string) {
+  emit('view-plot', id)
+  panel.value = null
+}
+
+function openRewards() {
+  panel.value = null
+  emit('rewards')
+}
+
+function openSettings() {
+  panel.value = null
+  emit('settings')
 }
 </script>
 
@@ -728,21 +850,11 @@ function open(current: Panel) {
   font-weight: 850;
   font-variant-numeric: tabular-nums;
 }
-.coin-icon,
 .bolt-icon {
   display: inline-grid;
   place-items: center;
   width: 18px;
   height: 18px;
-}
-.coin-icon {
-  color: #623600;
-  background: #ffca51;
-  border: 2px solid #d98d12;
-  border-radius: 50%;
-  font-size: 11px;
-}
-.bolt-icon {
   clip-path: polygon(25% 0, 75% 0, 100% 50%, 75% 100%, 25% 100%, 0 50%);
   background: #68869d;
 }
@@ -853,6 +965,13 @@ function open(current: Panel) {
 .coral {
   background: #ffb3a8;
 }
+.violet {
+  background: #d7c4ff;
+}
+.event-status {
+  padding: 6px 3px;
+  font-weight: 850;
+}
 .utilities {
   top: 17px;
   right: 14px;
@@ -909,9 +1028,7 @@ select:focus-visible {
     0 4px 0 #16345091,
     0 12px 23px #0b223b55;
 }
-.drawer header,
-.setting-row,
-.stats div {
+.drawer header {
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -925,28 +1042,8 @@ select:focus-visible {
   font-size: 18px;
   font-weight: 850;
 }
-.drawer header button,
-.drawer select,
-.sign-out {
-  margin-left: 6px;
-}
-.panel-action {
-  padding: 5px 9px;
-  border-radius: 7px;
-  background: #dceef8;
-}
-.drawer p,
-.stats {
+.drawer p {
   margin: 9px 0 0;
-}
-
-.stats div {
-  padding: 7px 0;
-  border-bottom: 1px solid #cde2ee;
-}
-.stats dd {
-  margin: 0;
-  font-weight: 850;
 }
 .drawer.progress-drawer {
   top: 121px;
@@ -1019,206 +1116,6 @@ select:focus-visible {
   border: 2px solid #ffa3b5;
   border-radius: 50%;
   box-shadow: 0 3px #81143e;
-}
-.mission-tabs {
-  display: flex;
-  gap: 7px;
-  margin-bottom: 11px;
-}
-.mission-tabs button {
-  flex: 1;
-  padding: 8px 5px;
-  color: #fff;
-  background: linear-gradient(#497fbb, #224f8b);
-  border: 2px solid #72a4d9;
-  border-radius: 11px;
-  font-weight: 850;
-}
-.mission-tabs button[aria-pressed='true'] {
-  color: #442600;
-  background: linear-gradient(#fff27b, #ffb321);
-  border-color: #fff2aa;
-  box-shadow: 0 3px #c77b08;
-}
-.mission-tabs i {
-  margin-right: 4px;
-}
-.mission-list {
-  display: grid;
-  gap: 8px;
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
-.mission-list li {
-  padding: 9px;
-  background: linear-gradient(#f3fbff, #d8edff);
-  border: 2px solid #f9feff;
-  border-radius: 14px;
-  box-shadow: 0 3px #6094ca;
-}
-.mission-list li {
-  display: flex;
-  align-items: center;
-  gap: 9px;
-}
-.mission-icon {
-  width: 38px;
-  height: 38px;
-  color: #174777;
-  background: linear-gradient(#89e2ff, #5a9add);
-  border-radius: 11px;
-}
-.mission-icon.payment-icon {
-  color: #07554d;
-  background: linear-gradient(#94f0d5, #45c7a4);
-}
-.mission-content {
-  flex: 1;
-  min-width: 0;
-}
-.mission-label {
-  font-size: 15px;
-  font-weight: 850;
-}
-.mission-meter {
-  position: relative;
-  margin-top: 5px;
-}
-.mission-meter progress {
-  display: block;
-  width: 100%;
-  height: 19px;
-  overflow: hidden;
-  appearance: none;
-  background: #2c476b;
-  border: 2px solid #1e3558;
-  border-radius: 99px;
-}
-.mission-meter progress::-webkit-progress-bar {
-  background: #2c476b;
-}
-.mission-meter progress::-webkit-progress-value {
-  background: linear-gradient(#92f462, #27a537);
-  border-radius: 99px;
-}
-.mission-meter progress::-moz-progress-bar {
-  background: linear-gradient(#92f462, #27a537);
-  border-radius: 99px;
-}
-.mission-meter > span {
-  position: absolute;
-  inset: 0;
-  display: grid;
-  place-items: center;
-  color: #fff;
-  font-size: 11px;
-  font-weight: 850;
-  font-variant-numeric: tabular-nums;
-  text-shadow:
-    0 1px 2px #101e34,
-    0 -1px 2px #101e34;
-}
-.unlock-summary {
-  padding: 12px;
-  background: linear-gradient(#f4fbff, #d6ebff);
-  border: 2px solid #fff;
-  border-radius: 16px;
-  box-shadow: 0 3px #6094ca;
-}
-.unlock-banner {
-  width: fit-content;
-  margin: 0;
-  padding: 6px 24px 6px 9px;
-  color: #fff;
-  background: linear-gradient(112deg, #22558c 0 84%, #f5ab22 85% 91%, #ffd75c 92%);
-  border-radius: 9px;
-  font-size: 17px;
-  font-weight: 900;
-}
-.unlock-banner i {
-  margin-right: 4px;
-  color: #ffdb59;
-}
-.unlock-intro {
-  max-width: 50ch;
-  font-weight: 650;
-}
-.unlock-grid {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, 190px), 1fr));
-  gap: 8px;
-  margin: 12px 0 0;
-  padding: 0;
-  list-style: none;
-}
-.unlock-card {
-  display: flex;
-  align-items: center;
-  gap: 9px;
-  padding: 9px;
-  color: #13345e;
-  background: linear-gradient(#f6fcff, #e0f0ff);
-  border: 2px solid #b9d8f4;
-  border-radius: 13px;
-}
-.unlock-card h4 {
-  margin: 0 0 4px;
-  font-size: 14px;
-  font-weight: 900;
-}
-.unlock-art {
-  display: grid;
-  flex: none;
-  place-items: center;
-  width: 46px;
-  height: 46px;
-  color: #074788;
-  background: linear-gradient(#ecfaff, #82c4f4);
-  border: 2px solid #fff;
-  border-radius: 11px;
-  box-shadow: 0 2px #6ca0ce;
-}
-.unlock-art i {
-  font-size: 23px;
-}
-.unlock-art.wash-art {
-  border-top: 5px solid #2896e4;
-}
-.unlock-art.counter-art {
-  background: linear-gradient(#c6f6ff, #66b8ec);
-  border-bottom: 5px solid #2686cf;
-}
-.unlock-badge {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  padding: 2px 8px;
-  color: #fff;
-  background: linear-gradient(#26894e, #15753b);
-  border-radius: 20px;
-  font-size: 11px;
-  font-weight: 850;
-}
-.unlock-badge.preview-badge {
-  background: #28619a;
-}
-.panel-item-list {
-  display: grid;
-  gap: 7px;
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
-.panel-item-card {
-  display: flex;
-  align-items: center;
-  gap: 9px;
-  padding: 9px;
-  background: linear-gradient(#f3fbff, #d8edff);
-  border: 2px solid #fff;
-  border-radius: 12px;
-  box-shadow: 0 3px #6094ca;
 }
 .reviews-card {
   padding: 14px;
@@ -1325,49 +1222,6 @@ select:focus-visible {
   font-size: 12px;
   font-weight: 600;
 }
-.build-balance {
-  display: flex;
-  align-items: center;
-  gap: 7px;
-  padding: 6px 9px;
-  color: #523200;
-  background: #ffe8a0;
-  border-radius: 8px;
-}
-.build-group h3 {
-  margin: 10px 0 5px;
-  color: #173f6d;
-  font-size: 14px;
-  font-weight: 900;
-}
-.staff-card strong {
-  flex: 1;
-  min-width: 0;
-}
-.staff-card .unlock-badge {
-  flex: none;
-  white-space: nowrap;
-}
-.stock-info {
-  display: grid;
-  flex: 1;
-  min-width: 0;
-  gap: 2px;
-}
-.stock-info span {
-  color: #31567b;
-  font-size: 12px;
-  font-variant-numeric: tabular-nums;
-}
-.stock-info .applicant-quip {
-  font-style: italic;
-  font-weight: 750;
-}
-.stock-info progress {
-  width: 100%;
-  height: 7px;
-  accent-color: #168349;
-}
 .restock-button {
   min-width: 66px;
   padding: 6px 8px;
@@ -1387,12 +1241,6 @@ select:focus-visible {
   color: #234878;
   font-size: 12px;
   font-weight: 750;
-}
-.sign-out {
-  margin-left: 6px;
-}
-.panel-action {
-  margin-top: 10px;
 }
 @media (max-width: 1240px) {
   .currency-balances {
@@ -1451,6 +1299,195 @@ select:focus-visible {
   .day-chip {
     gap: 5px;
     padding-inline: 7px;
+  }
+}
+.drawer.catalogue {
+  top: 50%;
+  transform: translate(-50%, -50%);
+  z-index: 20;
+  width: min(890px, 96%);
+  height: min(790px, 94dvh);
+  max-height: 96%;
+  display: flex;
+  flex-direction: column;
+  scrollbar-color: #2574c5 #d8edff;
+}
+.catalogue > * {
+  flex: none;
+}
+.catalogue header {
+  margin-bottom: 0;
+}
+.catalogue h2 {
+  font-size: clamp(18px, 4vw, 32px);
+}
+@media (max-width: 480px) {
+  .catalogue .progress-emblem {
+    display: none;
+  }
+  .catalogue header {
+    padding-inline: 8px;
+  }
+}
+.categories button,
+.tile {
+  background: none;
+  border: none;
+  box-shadow: none;
+  color: inherit;
+  font: inherit;
+  font-weight: 800;
+  cursor: pointer;
+  border-radius: 0;
+}
+
+.balance {
+  margin-left: auto;
+  color: #fff3aa;
+  font-weight: 900;
+}
+.categories {
+  display: flex;
+  overflow-x: auto;
+  margin: 8px 0;
+  border-bottom: 2px solid #246ab2;
+}
+.categories button {
+  flex: 1 0 auto;
+  padding: 9px 12px;
+  border-radius: 5px 5px 0 0;
+}
+.categories button[aria-pressed='true'] {
+  background: linear-gradient(#2487dc, #1454bc);
+  color: white;
+}
+.catalogue .tiles {
+  flex: 1 1 145px;
+  min-height: 0;
+  overflow: auto;
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  grid-auto-rows: max-content;
+  align-content: start;
+  gap: 10px 8px;
+  padding: 8px 4px;
+  scroll-padding-block: 8px;
+  scrollbar-color: #2574c5 #d8edff;
+}
+.tile {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  grid-auto-rows: max-content;
+  align-content: start;
+  justify-items: center;
+  gap: 3px;
+  min-width: 0;
+  min-height: 145px;
+  padding: 10px 7px 14px;
+  background: linear-gradient(#f3fbff, #d8edff);
+  border: 2px solid #f9feff;
+  border-radius: 14px;
+  box-shadow: 0 3px #6094ca;
+  overflow-wrap: anywhere;
+  text-align: center;
+}
+.art {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: 100%;
+  height: clamp(54px, 10dvh, 90px);
+  overflow: hidden;
+}
+.mission-coin {
+  --coin-size: 46px;
+}
+.mission-icon {
+  width: 46px;
+  height: 46px;
+  font-size: 24px;
+  color: #173c79;
+  background: linear-gradient(#e6faff, #8edbff);
+  border-radius: 12px;
+}
+.art img {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+}
+.tile:hover,
+.categories button:hover:not([aria-pressed='true']) {
+  background: #c2eaff;
+}
+.tile[aria-pressed='true'] {
+  outline: 3px solid #1454bc;
+  outline-offset: -5px;
+  border-radius: 14px;
+  background: #b6e7ff;
+}
+.tile:focus-visible {
+  outline: 3px solid #092950;
+  outline-offset: -4px;
+}
+.tile span:last-child {
+  color: #1454ac;
+  font-size: 0.91em;
+}
+.tile.good span,
+.details b {
+  color: #16604d;
+}
+.tile.locked,
+.tile.locked span {
+  color: #50647e;
+}
+.details {
+  margin-top: 10px;
+  padding: 10px;
+  background: #e3f3ff;
+  border: 2px solid #f9feff;
+  border-radius: 12px;
+}
+.details h3 {
+  margin: 0 0 3px;
+  font-size: 1.3em;
+}
+.catalogue p {
+  margin: 4px 0;
+  color: #234878;
+  font-size: 0.93em;
+}
+.details button {
+  float: right;
+  margin-left: 8px;
+}
+.view-plot {
+  color: #173c79;
+  background: linear-gradient(#eefaff, #a8dfff);
+  border-color: #f5fcff;
+}
+.catalogue .restock-button {
+  padding: 10px;
+  font-size: inherit;
+}
+.meter progress {
+  accent-color: #186651;
+  width: min(42%, 220px);
+  vertical-align: middle;
+}
+@media (max-width: 680px) {
+  .catalogue .tiles {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+  .drawer.catalogue {
+    font-size: 14px;
+  }
+}
+@media (max-width: 480px) {
+  .catalogue .tiles {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 }
 </style>

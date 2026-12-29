@@ -1,0 +1,9 @@
+{
+  "typescript.tsdk": "node_modules/typescript/lib",
+  "vetur.validation.script": false,
+  "vetur.validation.template": false,
+  "vetur.validation.interpolation": false,
+  "vetur.validation.templateProps": false,
+  "vetur.validation.style": false,
+  "css.customData": [".vscode/tailwind-css.json"]
+}

@@ -1,5 +1,8 @@
+import { shallowRef } from 'vue'
 import { http } from '@/shared/configuration/http'
 import type { AuthResponse, AuthUser, GoogleLoginPayload } from './auth.type'
+
+export const authenticatedUser = shallowRef<AuthUser | null>(null)
 
 export const authService = {
   login(payload: { email: string; password: string }) {
