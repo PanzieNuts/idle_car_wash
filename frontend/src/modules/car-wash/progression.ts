@@ -75,13 +75,56 @@ export const supplyRacks = [
   { id: 'degreaser', label: 'Degreaser', day: 63, price: 3000, node: 'Degreaser_rack' },
 ]
 
+export interface LotPlot {
+  z: number
+  width: number
+  depth: number
+}
+
+// The starter and full lot models measure 25.6 m and 49.6 m across.
+export const starterBayCount = 1
+export const starterLotWidth = 25.6
+export const lotPlotWidth = 8
+export const lotDepth = 23.7
+export const lotCenterZ = 0.75
+
+export const lotExpansions = [
+  { id: 'bay-2-plot', label: 'Bay 2 Plot', day: 16, price: 2000, plot: 2 },
+  { id: 'bay-3-plot', label: 'Bay 3 Plot', day: 31, price: 3500, plot: 3 },
+  { id: 'bay-4-plot', label: 'Bay 4 Plot', day: 51, price: 5500, plot: 4 },
+]
+
+export function lotWidth(stage: number) {
+  return starterLotWidth + lotPlotWidth * stage
+}
+
+export function lotPlotBounds(plot: number): LotPlot & { x: number } {
+  return {
+    x: lotWidth(plot - starterBayCount - 1) - starterLotWidth / 2 + lotPlotWidth / 2,
+    z: lotCenterZ,
+    width: lotPlotWidth,
+    depth: lotDepth,
+  }
+}
+
+export function buildLockReason(item: BuildItem, day: number, buildings: BuildItem[]) {
+  if (day < item.day) return 'Day ' + item.day
+  const requiredPlot = item.plot ? item.plot - 1 : item.bay
+  if (requiredPlot && requiredPlot > starterBayCount) {
+    if (!buildings.some((building) => building.plot === requiredPlot && building.owned))
+      return 'Requires Bay ' + requiredPlot + ' Plot'
+  }
+  return ''
+}
+
 export interface BuildItem {
   id: string
   label: string
   day: number
   price: number
-  node: string
+  node?: string
   bay?: number
+  plot?: number
   owned: boolean
 }
 

@@ -3,6 +3,7 @@ import {
   CanvasTexture,
   CurvePath,
   Group,
+  InstancedMesh,
   LineCurve3,
   Matrix4,
   Mesh,
@@ -16,6 +17,8 @@ import { OBB } from 'three/addons/math/OBB.js'
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
 import { DRACOLoader } from 'three/addons/loaders/DRACOLoader.js'
 import { $scene } from '@google/model-viewer/lib/model-viewer-base.js'
+import { lotExpansions, lotWidth, starterBayCount } from './progression'
+import { events } from './events'
 
 const assets = import.meta.glob('../../assets/cars/*.glb', {
   eager: true,
@@ -29,6 +32,8 @@ const modelCache = new Map()
 const vehicleScale = 1.04
 const clearance = 0.12
 const maxTravelStep = 0.2
+const eventQueueCapacity = 3
+const queueSpacing = 6.5
 const services = [
   { name: 'Wash', emoji: '🚿', day: 1, seconds: 20, supply: 'Car shampoo' },
   { name: 'Soaping', emoji: '🫧', day: 1, seconds: 15, supply: 'Car shampoo' },
@@ -48,13 +53,6 @@ const washLaneZ = 16.1
 const decoder = new DRACOLoader().setDecoderPath(import.meta.env.BASE_URL + 'draco/')
 const loader = new GLTFLoader().setDRACOLoader(decoder)
 
-const events = {
-  rush: { day: 5, models: [] },
-  rain: { day: 39, models: [] },
-  club: { day: 60, models: [4, 5, 6] },
-  vip: { day: 76, models: [7, 8, 12] },
-  convention: { day: 84, models: [9, 10, 11] },
-}
 const families = [
   'hatchback',
   'sedan',
@@ -85,6 +83,7 @@ const emptyStats = () => ({
   byType: {},
   byBay: {},
   byEvent: {},
+  eventActivations: {},
 })
 
 function getModel(index) {
@@ -154,10 +153,11 @@ function requiredCarTypes(objectives) {
   )
 }
 
-function pickVehicle(day, objectives, appearances, event, customer) {
+function pickVehicle(day, objectives, appearances, event, customer, eventAppearance = 0) {
   const group = event ? events[event]?.models : null
-  if (customer && group?.length && appearances % 3 === 1) {
-    return group[Math.floor(appearances / 3) % group.length]
+  if (customer && group?.length && eventAppearance % 3 !== 2) {
+    const featured = Math.floor(eventAppearance / 3) * 2 + eventAppearance % 3
+    return group[featured % group.length]
   }
   const required = customer ? requiredCarTypes(objectives) : []
   if (required.length && appearances % 3 !== 2) return required[appearances % required.length]
@@ -165,20 +165,148 @@ function pickVehicle(day, objectives, appearances, event, customer) {
   return appearances % regular
 }
 
+function sizeLot(scenery, stage) {
+  const originals = new Map()
+  if (!stage) return originals
+
+  const fullWidth = lotWidth(lotExpansions.length)
+  const removedWidth = fullWidth - lotWidth(stage)
+  // Keep the west rack wall fixed at the starter lot's edge as new land is added east.
+  const westShift = (fullWidth - lotWidth(0)) / 2
+  const lastBay = stage + starterBayCount
+  const leftBay = scenery.getObjectByName('Wash_Bay_' + lastBay)
+  const preserveWestThrough = (leftBay?.position.x ?? -16.7) + 4
+  const preserveEastFrom = 15.3
+  function shiftAt(x) {
+    const fraction = (x - preserveWestThrough) / (preserveEastFrom - preserveWestThrough)
+    return westShift - removedWidth * Math.max(0, Math.min(1, fraction))
+  }
+
+  for (const node of scenery.children) {
+    if (/^(?:Street(?:_|$)|Textured_grounds)/.test(node.name)) continue
+    const original = { x: node.position.x, visible: node.visible }
+    originals.set(node, original)
+
+    const bay = /^(?:Wash_)?Bay_(\d+)(?:_|$)/.exec(node.name)
+    const arrow = /^Traffic_direction_arrow(\d*)$/.exec(node.name)
+    const arrowIndex = arrow ? Number(arrow[1] ?? 0) : -1
+    const bayNumber = bay ? Number(bay[1]) : arrowIndex >= 0 && arrowIndex < 4 ? arrowIndex + 1 : 0
+    if (bayNumber) {
+      node.position.x += westShift
+      if (bayNumber > lastBay) node.visible = false
+      continue
+    }
+
+    if (/^(?:Paved_lot_surface|Raised_car_wash_lot|Paved_pedestrian_walkway|Far_road_curb|Continuous_rear_wall|Rear_wall_(?:cobalt_cornice|porcelain_cap|slate_base))$/.test(node.name)) {
+      node.geometry.computeBoundingBox()
+      const { min, max } = node.geometry.boundingBox
+      const width = max.x - min.x
+      original.scaleX = node.scale.x
+      node.scale.x *= (width - removedWidth) / width
+      node.position.x += westShift - removedWidth / 2
+      continue
+    }
+
+    let anchor = node.position.x
+    if (/^(?:Roadside_sign|CAR_WASH_sign)/.test(node.name)) anchor = 6.8
+    if (arrow) {
+      node.geometry.computeBoundingBox()
+      const { min, max } = node.geometry.boundingBox
+      anchor += (min.x + max.x) / 2
+    }
+    if (/^(?:Perimeter_fence_panel|Hedge_planter|Clipped_hedge_foliage)/.test(node.name)) {
+      original.scaleX = node.scale.x
+      node.scale.x *= 1 + shiftAt(anchor + 0.5) - shiftAt(anchor - 0.5)
+    }
+    node.position.x += shiftAt(anchor)
+  }
+  scenery.updateMatrixWorld(true)
+  return originals
+}
+
+function createPlotOutlines(traffic) {
+  const geometry = new PlaneGeometry(1, 1).rotateX(-Math.PI / 2)
+  const nextMaterial = new MeshBasicMaterial({ color: 0xffce47, toneMapped: false })
+  const laterMaterial = new MeshBasicMaterial({
+    color: 0xfff1c8,
+    toneMapped: false,
+    transparent: true,
+    opacity: 0.62,
+  })
+  const outlines = []
+  const transform = new Matrix4()
+  // Paint the preview above the grass in the starter model without replacing the terrain.
+  const stripeY = -0.365
+
+  function outline(plot) {
+    const across = Math.ceil(plot.width / 1.4)
+    const along = Math.ceil(plot.depth / 1.4)
+    const material = plot.next ? nextMaterial : laterMaterial
+    const border = new InstancedMesh(geometry, material, 2 * across + (plot.next ? 2 : 1) * along)
+    let index = 0
+    for (const side of [-1, 1]) {
+      const stepX = plot.width / across
+      for (let i = 0; i < across; i++) {
+        transform.makeScale(stepX * 0.65, 1, 0.19)
+        transform.setPosition(
+          plot.x - plot.width / 2 + (i + 0.5) * stepX,
+          stripeY,
+          plot.z + side * plot.depth / 2,
+        )
+        border.setMatrixAt(index++, transform)
+      }
+      if (side < 0 && !plot.next) continue
+      const stepZ = plot.depth / along
+      for (let i = 0; i < along; i++) {
+        transform.makeScale(0.19, 1, stepZ * 0.65)
+        transform.setPosition(
+          plot.x + side * plot.width / 2,
+          stripeY,
+          plot.z - plot.depth / 2 + (i + 0.5) * stepZ,
+        )
+        border.setMatrixAt(index++, transform)
+      }
+    }
+    border.instanceMatrix.needsUpdate = true
+    traffic.add(border)
+    outlines.push(border)
+  }
+
+  return {
+    sync(plots = []) {
+      if (!outlines.length) plots.forEach(outline)
+      for (const border of outlines) border.visible = plots.length > 0
+    },
+    dispose() {
+      for (const border of outlines) {
+        traffic.remove(border)
+        border.dispose()
+      }
+      geometry.dispose()
+      nextMaterial.dispose()
+      laterMaterial.dispose()
+    },
+  }
+}
+
 export function createTraffic(
   viewer,
   publish,
-  { onPayment, takeStock, publishMarkers, publishGate } = {},
+  { lotStage = 0, onPayment, takeStock, publishMarkers, publishGate } = {},
 ) {
   const world = viewer[$scene]
   const scenery = world?.target.children.find((child) =>
     child.getObjectByName('Entry_barrier_gate'),
   )
   if (!scenery) return null
+  const originalLot = sizeLot(scenery, lotStage)
+  const entryGate = scenery.getObjectByName('Entry_barrier_gate')
+  const exitGate = scenery.getObjectByName('Exit_barrier_gate')
 
   const traffic = new Group()
   traffic.name = 'Road and customer traffic'
   world.target.add(traffic)
+  const plotOutlines = createPlotOutlines(traffic)
   const entryArm = gateArm(scenery, 'Entry barrier gate')
   const exitArm = gateArm(scenery, 'Exit barrier gate')
   const entryBase = entryArm?.rotation.z ?? 0
@@ -227,7 +355,7 @@ export function createTraffic(
     })
   })
   let status = emptyStats()
-  let rules = { day: 1, objectives: [], event: '', cashier: false }
+  let rules = { day: 1, objectives: [], cashier: false }
   let entryX = 0
   let exitX = 0
   let cashierX = 0
@@ -236,6 +364,8 @@ export function createTraffic(
   let customerSerial = 0
   let customerLoading = false
   let queue = null
+  let party = null
+  const staged = []
   let payment = null
   let crossing = null
   let nextArrival = 0
@@ -267,7 +397,7 @@ export function createTraffic(
     const activeCustomers = [...cars].filter(
       (car) => car.kind === 'customer' && car.phase !== 'exiting',
     ).length
-    return activeCustomers + Number(customerLoading && !queue)
+    return activeCustomers + Number(customerLoading)
   }
 
   function updateHud() {
@@ -276,11 +406,14 @@ export function createTraffic(
       highway: [...cars].filter((car) => car.kind === 'road').length,
       customers: customerCount(),
       byService: { ...status.byService },
-      waiting: [...cars].filter((car) => ['queue', 'enter', 'request'].includes(car.phase)).length,
+      waiting: [...cars].filter((car) => ['staged', 'queue', 'enter', 'request'].includes(car.phase)).length,
       washing: bays.filter((bay) => bay.car?.phase === 'wash').length,
       byType: { ...status.byType },
       byBay: { ...status.byBay },
       byEvent: { ...status.byEvent },
+      eventActivations: { ...status.eventActivations },
+      activeEvent: party?.id ?? staged[0]?.event ?? '',
+      eventArrivalsLeft: (party?.remaining ?? 0) + staged.length,
     })
   }
 
@@ -400,10 +533,13 @@ export function createTraffic(
         const car = makeCar(model, index, 'road')
         const lanes = [washLaneZ, 20.05, 24.35, 28.25]
         const lane = serial % lanes.length
+        // Keep the inbound curb lane open for the event queue and the wash exit.
+        const reserved = party || staged.length || queue?.event
+        const laneZ = lane === 0 && reserved ? lanes[1] : lanes[lane]
         const direction = lane < 2 ? -1 : 1
         drive(
           car,
-          [point(-direction * 76, lanes[lane], -0.223), point(direction * 76, lanes[lane], -0.223)],
+          [point(-direction * 76, laneZ, -0.223), point(direction * 76, laneZ, -0.223)],
           8.5 + (serial % 3) * 0.65,
           'passing',
           () => remove(car),
@@ -415,15 +551,63 @@ export function createTraffic(
       .catch(() => {})
   }
 
+  function startEvent(id) {
+    const event = events[id]
+    if (!event || rules.day < event.day || rules.open === false || party || staged.length || !bays.length) return false
+    party = { id, remaining: event.arrivals }
+    status.eventActivations[id] = (status.eventActivations[id] ?? 0) + 1
+    nextArrival = 0
+    updateHud()
+    return true
+  }
+
+  function entranceRoute(car, start) {
+    drive(
+      car,
+      [
+        start,
+        point(entryX + 3.2, washLaneZ, -0.223),
+        point(entryX, 14.1, -0.105),
+        point(entryX, 11.7),
+        point(entryX, 10.5),
+      ],
+      4.4,
+      'enter',
+      () => { car.phase = 'queue' },
+    )
+  }
+
+  function stageEventCar(car) {
+    const head = exitX + 11
+    const tail = staged.at(-1)
+    const x = tail ? Math.max(head, tail.root.position.x + queueSpacing) : head
+    drive(car, [point(x, washLaneZ, -0.223), point(x - 1, washLaneZ, -0.223)], 3.5, 'staged', () => {})
+    if (!spawn(car)) return false
+    car.motion = null
+    staged.push(car)
+    return true
+  }
+
+  function advanceEventQueue() {
+    const head = exitX + 11
+    for (const [index, car] of staged.entries()) {
+      const target = head + index * queueSpacing
+      if (car.motion || car.root.position.x <= target + 0.05) continue
+      drive(car, [car.root.position.clone(), point(target, washLaneZ, -0.223)], 3.5, 'staged', () => {})
+    }
+  }
+
   function arrive() {
     customerLoading = true
     const serial = customerSerial++
     const version = generation
-    const event = rules.event
-    const index = pickVehicle(rules.day, rules.objectives, serial, event, true)
+    const batch = party
+    const event = batch?.id ?? ''
+    const appearance = batch ? events[batch.id].arrivals - batch.remaining : 0
+    const index = pickVehicle(rules.day, rules.objectives, serial, event, true, appearance)
     getModel(index)
       .then((model) => {
-        if (!active || version !== generation) return
+        if (!active || version !== generation || rules.open === false) return
         const car = makeCar(model, index, 'customer')
         car.event = event
         car.id = serial
@@ -432,23 +616,14 @@ export function createTraffic(
             service.day <= rules.day &&
             (!rules.supplies || rules.supplies.includes(service.supply)),
         )
-        car.service = available[Math.floor(Math.random() * available.length)]
+        car.service = available[Math.floor(Math.random() * available.length)] ?? services[0]
         car.patience = 18 + Math.floor(Math.random() * 13)
-        drive(
-          car,
-          [
-            point(entryX + 24, washLaneZ, -0.223),
-            point(entryX + 3.2, washLaneZ, -0.223),
-            point(entryX, 14.1, -0.105),
-            point(entryX, 11.7),
-            point(entryX, 10.5),
-          ],
-          4.4,
-          'enter',
-          () => {
-            car.phase = 'queue'
-          },
-        )
+
+        if (batch) {
+          if (stageEventCar(car) && --batch.remaining === 0) party = null
+          return
+        }
+        entranceRoute(car, point(entryX + 24, washLaneZ, -0.223))
         if (spawn(car)) queue = car
       })
       .catch(() => {})
@@ -501,8 +676,13 @@ export function createTraffic(
           : null,
       )
     }
-    for (const car of [...bays.map((bay) => bay.car), payment]) {
-      if (!car || !['request', 'wash', 'payment'].includes(car.phase)) continue
+    for (const car of [...bays.map((bay) => bay.car), payment, queue, ...staged]) {
+      if (!car) continue
+      const vehicle = car.event && events[car.event]?.models.includes(car.index)
+        ? families[car.index]
+        : undefined
+      const service = car.phase === 'request' || car.phase === 'wash'
+      if (!service && car.phase !== 'payment' && !vehicle) continue
       car.root.localToWorld(markerPosition.set(0, 3, 0)).project(camera)
       const { x, y, z } = markerPosition
       if (Math.abs(x) > 1 || Math.abs(y) > 1 || z < -1 || z > 1) continue
@@ -511,10 +691,15 @@ export function createTraffic(
         markers.push({ ...anchor, kind: 'payment' })
         continue
       }
+      if (!service) {
+        markers.push({ ...anchor, kind: 'event', vehicle })
+        continue
+      }
       const running = car.phase === 'wash'
       markers.push({
         ...anchor,
         kind: 'service',
+        vehicle,
         name: car.service.name,
         emoji: car.service.emoji,
         supply: car.service.supply,
@@ -647,7 +832,7 @@ export function createTraffic(
 
     for (const car of cars) {
       car.root.userData.phase = car.phase
-      if (car.phase === 'enter' || car.phase === 'queue' || car.phase === 'approaching bay')
+      if (['staged', 'enter', 'queue', 'approaching bay'].includes(car.phase))
         car.serviceWait += dt
       if (car.motion) {
         const motion = car.motion
@@ -696,18 +881,26 @@ export function createTraffic(
       else if (complete && !payment && queue?.phase !== 'enter') toCashier(complete.car)
       else if (expired && !payment && queue?.phase !== 'enter') toCashier(expired.car, false)
       else if (queue?.phase === 'queue' && open) sendToBay(queue, open)
+      else if (!queue && staged.length) {
+        queue = staged.shift()
+        entranceRoute(queue, queue.root.position.clone())
+      }
     }
+    advanceEventQueue()
 
     nextRoad -= dt
     if (nextRoad <= 0) {
       roadCar()
       nextRoad = 2.8
     }
-    if (rules.open !== false && !queue && !customerLoading && !crossing) {
+    const hasArrivalSpace = party
+      ? staged.length < eventQueueCapacity
+      : !staged.length && !queue && !crossing
+    if (rules.open !== false && !customerLoading && hasArrivalSpace) {
       nextArrival -= dt
       if (nextArrival <= 0) {
         arrive()
-        nextArrival = rules.event ? 1.5 + Math.random() * 3.5 : 2.5 + Math.random() * 6
+        nextArrival = party ? 1.25 : 2.5 + Math.random() * 6
       }
     }
     updateMarkers()
@@ -721,8 +914,9 @@ export function createTraffic(
   }
 
   function configure(options) {
+    plotOutlines.sync(options.plotPreviews)
     const dayChanged = options.day !== rules.day
-    rules = { ...options, event: events[options.event]?.day <= options.day ? options.event : '' }
+    rules = options
     if (!dayChanged && bays.length) {
       syncBuildings(options.buildings)
       return
@@ -730,15 +924,30 @@ export function createTraffic(
     generation++
     for (const car of cars) remove(car)
     queue = payment = crossing = null
+    staged.length = 0
     customerLoading = false
-    status = emptyStats()
-    customerSerial = roadSerial = 0
-    const starter =
-      !!scenery.getObjectByName('Wash_Bay_1') && !scenery.getObjectByName('Wash_Bay_2')
-    entryX = starter ? -8.12 : -17.58
-    exitX = starter ? 8.82 : 15.52
-    cashierX = starter ? 6.55 : 18.6
-    cashierZ = 3.95
+    const prior = options.resumeStats
+    party = prior?.activeEvent && prior.eventArrivalsLeft > 0
+      ? { id: prior.activeEvent, remaining: prior.eventArrivalsLeft }
+      : null
+    status = prior
+      ? {
+          ...prior,
+          byService: { ...prior.byService },
+          byType: { ...prior.byType },
+          byBay: { ...prior.byBay },
+          byEvent: { ...prior.byEvent },
+          eventActivations: { ...prior.eventActivations },
+        }
+      : emptyStats()
+    customerSerial = 0
+    roadSerial = 0
+    const starter = lotStage === 0
+    entryX = entryGate ? entryGate.position.x + 2.12 : -8.12
+    exitX = exitGate ? exitGate.position.x - (starter ? 2.13 : 2.18) : 8.82
+    const reception = scenery.getObjectByName('Reception_and_stock_room')
+    cashierX = reception ? reception.position.x - 1.6 : starter ? 6.55 : 18.6
+    cashierZ = reception ? reception.position.z + 7.94 : 3.95
     bays.length = 0
     const unlocked = options.day >= 51 ? 4 : options.day >= 31 ? 3 : options.day >= 16 ? 2 : 1
     const layout =
@@ -760,8 +969,9 @@ export function createTraffic(
     for (const { node: name, bay, installed } of buildings) {
       const node = scenery.getObjectByName(name)
       if (!node) continue
-      node.visible = installed
-      if (bay && installed && !bays.some((item) => item.number === bay)) {
+      const available = installed && (!bay || bay <= starterBayCount + lotStage)
+      node.visible = available
+      if (bay && available && !bays.some((item) => item.number === bay)) {
         bays.push({ number: bay, x: node.position.x + 0.48, z: node.position.z + 0.5, car: null })
       }
     }
@@ -771,6 +981,7 @@ export function createTraffic(
   frame = requestAnimationFrame(tick)
   return {
     configure,
+    startEvent,
     collect,
     customerCount,
     applyService,
@@ -783,6 +994,12 @@ export function createTraffic(
       for (const [material, intensity] of fixtures) material.emissiveIntensity = intensity
       publishMarkers?.([])
       publishGate?.(null)
+      for (const [node, original] of originalLot) {
+        node.position.x = original.x
+        if (original.scaleX !== undefined) node.scale.x = original.scaleX
+        node.visible = original.visible
+      }
+      plotOutlines.dispose()
       world.target.remove(traffic)
       shadowMaterial.map.dispose()
       shadowMaterial.dispose()

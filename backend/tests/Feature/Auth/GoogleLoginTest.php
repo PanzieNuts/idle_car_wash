@@ -32,6 +32,7 @@ class GoogleLoginTest extends TestCase
         ]);
 
         $response->assertOk()
+            ->assertJsonPath('user.role', User::ROLE_PLAYER)
             ->assertJsonStructure([
                 'token',
                 'user' => ['id', 'name', 'email', 'google_id', 'avatar'],
@@ -41,14 +42,18 @@ class GoogleLoginTest extends TestCase
             'email' => 'player@example.com',
             'google_id' => 'google-sub-123',
             'avatar' => 'https://example.com/avatar.png',
+            'role' => User::ROLE_PLAYER,
         ]);
     }
 
     public function test_existing_user_by_email_is_linked_on_google_login(): void
     {
+        config(['services.google.client_id' => 'test-client-id.apps.googleusercontent.com']);
+
         $user = User::factory()->create([
             'email' => 'existing@example.com',
             'google_id' => null,
+            'role' => User::ROLE_ADMIN,
         ]);
 
         Http::fake([
@@ -58,6 +63,7 @@ class GoogleLoginTest extends TestCase
                 'email_verified' => true,
                 'name' => 'Existing Player',
                 'picture' => 'https://example.com/new-avatar.png',
+                'aud' => 'test-client-id.apps.googleusercontent.com',
             ], 200),
         ]);
 
@@ -65,7 +71,7 @@ class GoogleLoginTest extends TestCase
             'id_token' => 'valid-google-id-token',
         ]);
 
-        $response->assertOk();
+        $response->assertOk()->assertJsonPath('user.role', User::ROLE_ADMIN);
 
         $user->refresh();
         $this->assertSame('google-sub-456', $user->google_id);

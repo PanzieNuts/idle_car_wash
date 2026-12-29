@@ -1,0 +1,7 @@
+{
+  "version": 1.1,
+  "atDirectives": [
+    { "name": "@apply", "description": "Apply Tailwind utility classes to a selector." },
+    { "name": "@theme", "description": "Define Tailwind theme variables." }
+  ]
+}

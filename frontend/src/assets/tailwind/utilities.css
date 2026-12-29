@@ -1,4 +1,3 @@
-@tailwind components;
 @import './tooltip.css';
 
 #app {
@@ -6,5 +5,5 @@
 }
 
 .button {
-  @apply bg-blue-500
+  @apply bg-blue-500;
 }

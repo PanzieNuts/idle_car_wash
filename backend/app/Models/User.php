@@ -20,6 +20,14 @@ class User extends Authenticatable implements Auditable
         HasFactory,
         \OwenIt\Auditing\Auditable;
 
+    public const ROLE_PLAYER = 1;
+
+    public const ROLE_ADMIN = 2;
+
+    protected $attributes = [
+        'role' => self::ROLE_PLAYER,
+    ];
+
     /**
      * Get the attributes that should be cast.
      *
@@ -30,6 +38,9 @@ class User extends Authenticatable implements Auditable
         return [
             'email_verified_at' => 'datetime',
             'password' => 'hashed',
+            'role' => 'integer',
+            'reported_coins' => 'integer',
+            'coins_reported_at' => 'datetime',
         ];
     }
 

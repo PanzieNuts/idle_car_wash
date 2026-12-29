@@ -15,7 +15,14 @@ export default defineConfigWithVueTs(
     files: ['**/*.{ts,mts,tsx,vue}'],
   },
 
-  globalIgnores(['**/dist/**', '**/dist-ssr/**', '**/coverage/**']),
+  // Prebuilt Draco decoders are third-party assets shipped with the 3D viewer.
+  globalIgnores([
+    'public/draco/draco_decoder.js',
+    'public/draco/draco_wasm_wrapper.js',
+    '**/dist/**',
+    '**/dist-ssr/**',
+    '**/coverage/**',
+  ]),
 
   pluginVue.configs['flat/essential'],
   vueTsConfigs.recommended,

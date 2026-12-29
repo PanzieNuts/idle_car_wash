@@ -23,7 +23,7 @@ export default defineConfig({
   },
   preview: {
     proxy: {
-      '^/api/(login|register|logout|user|auth/google)($|[?])': 'http://127.0.0.1:8000',
+      '^/api/(login|register|logout|user|auth/google|rewards|player/coins|admin)(/|$|[?])': 'http://127.0.0.1:8000',
     },
   },
   build: {

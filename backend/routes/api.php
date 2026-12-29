@@ -3,6 +3,9 @@
 use App\Http\Controllers\Auth\GoogleLoginController;
 use App\Http\Controllers\Auth\LoginController;
 use App\Http\Controllers\Auth\RegisterController;
+use App\Http\Controllers\Rewards\RewardController;
+use App\Http\Middleware\RequireUserRole;
+use App\Models\User;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Route;
 
@@ -21,6 +24,18 @@ Route::middleware('auth:sanctum')->group(function () {
         $request->user()->currentAccessToken()->delete();
 
         return response()->noContent();
+    });
+
+    Route::middleware(RequireUserRole::class.':'.User::ROLE_PLAYER)->group(function () {
+        Route::get('/rewards', [RewardController::class, 'index']);
+        Route::post('/rewards/requests', [RewardController::class, 'store'])->middleware('throttle:20,1');
+        Route::put('/player/coins', [RewardController::class, 'reportCoins'])->middleware('throttle:120,1');
+    });
+
+    Route::prefix('admin')->middleware(RequireUserRole::class.':'.User::ROLE_ADMIN)->group(function () {
+        Route::get('/reward-requests', [RewardController::class, 'requests']);
+        Route::patch('/reward-requests/{rewardRequest}/review', [RewardController::class, 'review']);
+        Route::get('/players', [RewardController::class, 'players']);
     });
 
     Route::post('/tokens/create', function (Request $request) {
